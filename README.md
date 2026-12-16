@@ -1,0 +1,56 @@
+# Bank POC – App de control de economía personal
+
+## Objetivos
+1. **Entender el gasto**: saber en qué se va el dinero cada mes.
+2. **Presupuestar**: poner límites por categoría y recibir avisos al acercarte o superarlos.
+3. **Ahorrar**: fijar metas con importe y fecha y seguir cómo avanzan.
+
+## Requisitos funcionales (MVP)
+- **RF1 Sincronización**: descargar los movimientos de Banco Sabadell (vía Enable Banking) de forma incremental, sin duplicados, y avisar cuando el consentimiento esté a punto de caducar.
+- **RF2 Almacenamiento**: guardar los datos en PostgreSQL, conservando también el JSON original.
+- **RF3 Categorización** en tres pasos:
+  1. Se aplican primero las reglas por comercio o concepto, ordenadas por prioridad.
+  2. Si ninguna regla encaja, un modelo de IA sugiere categoría y nivel de confianza. Se elige en la configuración: **OpenRouter** (en la nube) o **llama.cpp** (en tu PC).
+  3. El usuario confirma o corrige, y una corrección puede convertirse en regla nueva.
+
+  Las sugerencias por debajo de la confianza mínima quedan pendientes de revisar.
+- **RF4 Panel**: ingresos frente a gastos, gasto por categoría y evolución mensual.
+- **RF5 Presupuestos**: uno mensual por categoría, con avisos al 80% y al 100%.
+- **RF6 Metas**: importe objetivo, fecha y aportación mensual necesaria.
+- **RF7 Movimientos**: listado con filtros y búsqueda, y exportación a CSV.
+
+## Requisitos no funcionales
+- **Stack**: FastAPI, React y PostgreSQL, todo con Docker Compose.
+- **Privacidad**: todo funciona en el PC del usuario salvo OpenRouter, que solo se usa si se activa. A OpenRouter se le envía únicamente el concepto, el importe y la fecha de cada movimiento; nunca el IBAN ni el titular.
+- **Seguridad**: claves, `.env` y `session.json` fuera de Git y del código; en Docker se cargan como secretos o volúmenes.
+- **Calidad**: tests y comprobaciones de código con ruff y pyright en el backend, y oxlint en el frontend.
+
+## Fuera del MVP
+- Varios bancos.
+- Movimientos en efectivo.
+- Inversiones.
+
+## Desarrollo
+
+Estructura: `backend/` (FastAPI, gestionado con `uv`) y `frontend/` (React con Vite y TypeScript, gestionado con `pnpm`).
+
+```powershell
+# Configuración
+Copy-Item .env.example .env   # y rellena los valores
+uv run --directory backend pre-commit install
+
+# Backend
+cd backend
+uv sync
+uv run ruff check . ; uv run pyright ; uv run pytest
+
+# POC actual (desde backend/; los datos se guardan en backend/data/)
+uv run python -m bank_poc.poc.authorize
+uv run python -m bank_poc.poc.transactions
+
+# Frontend
+cd frontend
+pnpm install
+pnpm dev
+pnpm lint ; pnpm test ; pnpm build
+```
