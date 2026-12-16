@@ -61,7 +61,11 @@ docker compose down
 # Backend
 cd backend
 uv sync
-uv run ruff check . ; uv run pyright ; uv run pytest
+uv run ruff check . ; uv run pyright ; uv run pytest   # pytest necesita Docker (testcontainers)
+
+# Migraciones (Alembic). En Docker se aplican solas al arrancar el backend.
+uv run alembic upgrade head
+uv run alembic revision --autogenerate -m "describe change"
 
 # POC actual (desde backend/; los datos se guardan en backend/data/)
 uv run python -m bank_poc.poc.authorize

@@ -7,6 +7,7 @@ authors = [
 ]
 requires-python = ">=3.15"
 dependencies = [
+    "alembic>=1.20.1",
     "fastapi>=0.168.1",
     "psycopg[binary]>=3.3.10",
     "pydantic-settings>=2.16.4",
@@ -32,7 +33,7 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "S"]
 "tests/**" = ["S101"]
 
 [tool.pyright]
-include = ["src", "tests"]
+include = ["src", "tests", "migrations"]
 typeCheckingMode = "standard"
 
 [tool.pytest.ini_options]
@@ -45,4 +46,21 @@ dev = [
     "pyright>=1.1.414",
     "pytest>=9.2.0",
     "ruff>=0.17.7",
+    "testcontainers[postgres]>=4.15.0",
 ]
+
+[tool.alembic]
+script_location = "%(here)s/migrations"
+file_template = "%%(year)d%%(month).2d%%(day).2d_%%(rev)s_%%(slug)s"
+
+[[tool.alembic.post_write_hooks]]
+name = "ruff_format"
+type = "module"
+module = "ruff"
+options = "format REVISION_SCRIPT_FILENAME"
+
+[[tool.alembic.post_write_hooks]]
+name = "ruff_check"
+type = "module"
+module = "ruff"
+options = "check --fix REVISION_SCRIPT_FILENAME"

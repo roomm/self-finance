@@ -18,6 +18,9 @@ COPY src ./src
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev
 
+COPY alembic.ini ./
+COPY migrations ./migrations
+
 EXPOSE 8000
 
 
@@ -26,7 +29,7 @@ FROM base AS dev
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen
 
-CMD ["uvicorn", "bank_poc.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--reload-dir", "/app/src"]
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn bank_poc.main:app --host 0.0.0.0 --port 8000 --reload --reload-dir /app/src"]
 
 
 FROM base AS prod
@@ -36,4 +39,4 @@ RUN useradd --system --uid 1000 --no-create-home app \
     && chown app /app/data
 USER app
 
-CMD ["uvicorn", "bank_poc.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn bank_poc.main:app --host 0.0.0.0 --port 8000"]

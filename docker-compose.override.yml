@@ -13,6 +13,7 @@ services:
     volumes:
       - ./backend/src:/app/src
       - ./backend/tests:/app/tests
+      - ./backend/migrations:/app/migrations
 
   frontend:
     build:
