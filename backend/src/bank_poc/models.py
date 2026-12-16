@@ -1,20 +1,26 @@
-from datetime import date, datetime
+"""ORM models. Portable between PostgreSQL (staging/prod) and SQLite (dev/test)."""
+
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     CheckConstraint,
     Date,
     DateTime,
+    Dialect,
     Enum,
     ForeignKey,
     Index,
+    Integer,
     MetaData,
     Numeric,
     String,
     Text,
+    TypeDecorator,
     UniqueConstraint,
     false,
     func,
@@ -33,6 +39,38 @@ NAMING_CONVENTION = {
 }
 
 Money = Numeric(14, 2)
+# SQLite only auto-increments INTEGER PRIMARY KEY columns
+BigIntPK = BigInteger().with_variant(Integer(), "sqlite")
+JSONDocument = JSON().with_variant(JSONB(), "postgresql")
+
+
+class UTCDateTime(TypeDecorator[datetime]):
+    """Timezone-aware datetime stored in UTC.
+
+    SQLite has no timezone support and returns naive values; they are read back
+    as UTC so comparisons with aware datetimes work on both databases.
+    """
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(
+        self, value: datetime | None, dialect: Dialect
+    ) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            raise ValueError("Naive datetimes are not allowed; use datetime.now(UTC)")
+        return value.astimezone(UTC)
+
+    def process_result_value(
+        self, value: datetime | None, dialect: Dialect
+    ) -> datetime | None:
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
 
 
 class Base(DeclarativeBase):
@@ -53,10 +91,10 @@ def str_enum(enum_cls: type[StrEnum], name: str) -> Enum:
 
 class TimestampMixin:
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
+        UTCDateTime(), server_default=func.now()
     )
     updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+        UTCDateTime(), server_default=func.now(), onupdate=func.now()
     )
 
 
@@ -107,7 +145,7 @@ class BankSession(TimestampMixin, Base):
     session_id: Mapped[str] = mapped_column(String(100), unique=True)
     aspsp_name: Mapped[str] = mapped_column(String(200))
     aspsp_country: Mapped[str] = mapped_column(String(2))
-    valid_until: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    valid_until: Mapped[datetime] = mapped_column(UTCDateTime())
     status: Mapped[BankSessionStatus] = mapped_column(
         str_enum(BankSessionStatus, "bank_session_status"),
         default=BankSessionStatus.ACTIVE,
@@ -145,7 +183,7 @@ class Transaction(TimestampMixin, Base):
         Index("ix_transactions_account_id_booking_date", "account_id", "booking_date"),
     )
 
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    id: Mapped[int] = mapped_column(BigIntPK, primary_key=True)
     account_id: Mapped[int] = mapped_column(
         ForeignKey("accounts.id", ondelete="CASCADE")
     )
@@ -161,9 +199,11 @@ class Transaction(TimestampMixin, Base):
     amount: Mapped[Decimal] = mapped_column(Money)
     currency: Mapped[str] = mapped_column(String(3))
     balance_after: Mapped[Decimal | None] = mapped_column(Money)
-    description: Mapped[str] = mapped_column(Text, default="", server_default="")
+    description: Mapped[str] = mapped_column(
+        Text, default="", server_default=text("''")
+    )
     counterparty: Mapped[str | None] = mapped_column(String(200))
-    raw: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    raw: Mapped[dict[str, Any]] = mapped_column(JSONDocument)
 
     account: Mapped[Account] = relationship(back_populates="transactions")
     category: Mapped[TransactionCategory | None] = relationship(
@@ -174,7 +214,16 @@ class Transaction(TimestampMixin, Base):
 class Category(TimestampMixin, Base):
     __tablename__ = "categories"
     __table_args__ = (
-        UniqueConstraint("parent_id", "name", postgresql_nulls_not_distinct=True),
+        UniqueConstraint("parent_id", "name"),
+        # NULLs are distinct in unique constraints, so top-level names need their own
+        # partial index (portable alternative to PG's NULLS NOT DISTINCT)
+        Index(
+            "uq_categories_top_level_name",
+            "name",
+            unique=True,
+            postgresql_where=text("parent_id IS NULL"),
+            sqlite_where=text("parent_id IS NULL"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -219,7 +268,7 @@ class TransactionCategory(TimestampMixin, Base):
     )
 
     transaction_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("transactions.id", ondelete="CASCADE"), primary_key=True
+        BigIntPK, ForeignKey("transactions.id", ondelete="CASCADE"), primary_key=True
     )
     category_id: Mapped[int] = mapped_column(
         ForeignKey("categories.id", ondelete="CASCADE"), index=True
@@ -242,7 +291,12 @@ class Budget(TimestampMixin, Base):
     __tablename__ = "budgets"
     __table_args__ = (
         UniqueConstraint("category_id", "month"),
-        CheckConstraint("EXTRACT(DAY FROM month) = 1", name="month_first_day"),
+        CheckConstraint("EXTRACT(DAY FROM month) = 1", name="month_first_day").ddl_if(
+            dialect="postgresql"
+        ),
+        CheckConstraint("strftime('%d', month) = '01'", name="month_first_day").ddl_if(
+            dialect="sqlite"
+        ),
         CheckConstraint("limit_amount > 0", name="limit_positive"),
     )
 
@@ -278,9 +332,9 @@ class SyncRun(Base):
         ForeignKey("accounts.id", ondelete="CASCADE")
     )
     started_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
+        UTCDateTime(), server_default=func.now()
     )
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     status: Mapped[SyncStatus] = mapped_column(
         str_enum(SyncStatus, "sync_status"),
         default=SyncStatus.RUNNING,

@@ -1,3 +1,5 @@
+# Production-like stack (PostgreSQL). Also used for staging:
+#   docker compose -f docker-compose.yml -p finance-staging --env-file .env.staging up -d
 name: finance
 
 services:
@@ -23,7 +25,7 @@ services:
       target: prod
     restart: unless-stopped
     env_file:
-      - path: .env
+      - path: ${APP_ENV_FILE:-.env}
         required: false
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-finance}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-finance}
@@ -32,9 +34,9 @@ services:
     secrets:
       - enable_banking_key
     volumes:
-      - ./backend/data:/app/data
+      - ${DATA_HOST_DIR:-./backend/data}:/app/data
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
     depends_on:
       db:
         condition: service_healthy
@@ -57,7 +59,7 @@ services:
     volumes:
       - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     ports:
-      - "127.0.0.1:8080:80"
+      - "127.0.0.1:${FRONTEND_PORT:-8080}:80"
     depends_on:
       - backend
 
@@ -77,7 +79,7 @@ services:
     volumes:
       - ./models:/models:ro
     ports:
-      - "127.0.0.1:8081:8080"
+      - "127.0.0.1:${LLAMACPP_PORT:-8081}:8080"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
       interval: 15s

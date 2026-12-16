@@ -17,7 +17,7 @@ Requirements are in `README.md`. Each phase ends with working, tested software.
 
 ## Phase 1 – Docker infrastructure
 1. Write `docker-compose.yml` with these services:
-   - `db`: PostgreSQL, with a named volume and a healthcheck.
+   - `db`: PostgreSQL (staging/production only; dev uses SQLite), with a named volume and a healthcheck.
    - `backend`: FastAPI. It waits until `db` is healthy before starting.
    - `frontend`: React. Use the Vite dev server in development and nginx in production.
    - `llamacpp`: the llama.cpp server with a volume for models. Put it behind a Compose profile (`--profile local-llm`) so it is optional.
@@ -38,7 +38,8 @@ Requirements are in `README.md`. Each phase ends with working, tested software.
    - `goals`: name, target amount, target date and current amount.
    - `sync_runs`: when each sync started and finished, its status and its counts.
 3. Seed a default category tree (Housing, Food, Transport, Leisure, Health, Income, and so on).
-4. Write tests for the models and migrations against a test PostgreSQL instance (testcontainers).
+4. Write tests for the models and migrations. They run on SQLite by default and against PostgreSQL (testcontainers) with `pytest --postgres`.
+5. Keep the schema portable: SQLite for dev/test, PostgreSQL for staging/production. Define staging as the production stack under its own Compose project (`-p finance-staging --env-file .env.staging`).
 
 ## Phase 3 – Bank synchronization (RF1)
 1. Refactor `bank_api.py` into an `EnableBankingClient` class. It signs JWTs, applies timeouts and retries, and returns typed responses (Pydantic).

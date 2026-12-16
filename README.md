@@ -7,7 +7,7 @@
 
 ## Requisitos funcionales (MVP)
 - **RF1 Sincronización**: descargar los movimientos de Banco Sabadell (vía Enable Banking) de forma incremental, sin duplicados, y avisar cuando el consentimiento esté a punto de caducar.
-- **RF2 Almacenamiento**: guardar los datos en PostgreSQL, conservando también el JSON original.
+- **RF2 Almacenamiento**: guardar los datos en PostgreSQL (staging y producción) o SQLite (desarrollo y tests), conservando también el JSON original.
 - **RF3 Categorización** en tres pasos:
   1. Se aplican primero las reglas por comercio o concepto, ordenadas por prioridad.
   2. Si ninguna regla encaja, un modelo de IA sugiere categoría y nivel de confianza. Se elige en la configuración: **OpenRouter** (en la nube) o **llama.cpp** (en tu PC).
@@ -20,7 +20,7 @@
 - **RF7 Movimientos**: listado con filtros y búsqueda, y exportación a CSV.
 
 ## Requisitos no funcionales
-- **Stack**: FastAPI, React y PostgreSQL, todo con Docker Compose.
+- **Stack**: FastAPI, React y PostgreSQL, todo con Docker Compose. En desarrollo y tests se usa SQLite; el esquema y las migraciones son compatibles con ambos.
 - **Privacidad**: todo funciona en el PC del usuario salvo OpenRouter, que solo se usa si se activa. A OpenRouter se le envía únicamente el concepto, el importe y la fecha de cada movimiento; nunca el IBAN ni el titular.
 - **Seguridad**: claves, `.env` y `session.json` fuera de Git y del código; en Docker se cargan como secretos o volúmenes.
 - **Calidad**: tests y comprobaciones de código con ruff y pyright en el backend, y oxlint en el frontend.
@@ -40,17 +40,30 @@ Copy-Item .env.example .env   # y rellena los valores
 uv run --directory backend pre-commit install
 ```
 
+### Entornos y base de datos
+
+| Entorno | Base de datos | Cómo se arranca |
+|---|---|---|
+| Desarrollo | SQLite en `backend/data/finance.db` | `docker compose up` o `uv run` en local (comparten el fichero) |
+| Tests | SQLite temporal (o Postgres con `--postgres`) | `uv run pytest` |
+| Staging | PostgreSQL (proyecto `finance-staging`) | `docker-compose.yml` + `.env.staging` |
+| Producción | PostgreSQL (proyecto `finance`) | `docker-compose.yml` + `.env` |
+
 ### Docker
 
 ```powershell
-# Desarrollo (con recarga en caliente): frontend en http://localhost:5173, API en http://localhost:8000
+# Desarrollo (SQLite, con recarga en caliente): frontend en http://localhost:5173, API en http://localhost:8000
 docker compose up -d --build
 
 # Con el LLM local (llama.cpp): pon un modelo .gguf en ./models y define LLAMACPP_MODEL_FILE en .env
 docker compose --profile local-llm up -d --build
 
-# Modo producción (nginx): http://localhost:8080
+# Producción (PostgreSQL + nginx): http://localhost:8080
 docker compose -f docker-compose.yml up -d --build
+
+# Staging (PostgreSQL + nginx, puede convivir con producción): http://localhost:8090
+Copy-Item .env.staging.example .env.staging   # y rellena los valores
+docker compose -f docker-compose.yml -p finance-staging --env-file .env.staging up -d --build
 
 docker compose down
 ```
@@ -61,7 +74,8 @@ docker compose down
 # Backend
 cd backend
 uv sync
-uv run ruff check . ; uv run pyright ; uv run pytest   # pytest necesita Docker (testcontainers)
+uv run ruff check . ; uv run pyright ; uv run pytest
+uv run pytest --postgres   # los mismos tests contra PostgreSQL (necesita Docker, testcontainers)
 
 # Migraciones (Alembic). En Docker se aplican solas al arrancar el backend.
 uv run alembic upgrade head

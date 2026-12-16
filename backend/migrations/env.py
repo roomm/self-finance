@@ -1,7 +1,9 @@
 from logging.config import fileConfig
+from pathlib import Path
 
 from alembic import context
 from sqlalchemy import create_engine, pool
+from sqlalchemy.engine import make_url
 
 from bank_poc.config import get_settings
 from bank_poc.models import Base
@@ -19,9 +21,15 @@ def get_url() -> str:
     return config.get_main_option("sqlalchemy.url") or get_settings().database_url
 
 
+def is_sqlite(url: str) -> bool:
+    return make_url(url).get_backend_name() == "sqlite"
+
+
 def run_migrations_offline() -> None:
+    url = get_url()
     context.configure(
-        url=get_url(),
+        url=url,
+        render_as_batch=is_sqlite(url),
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -33,11 +41,19 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    connectable = create_engine(get_url(), poolclass=pool.NullPool)
+    url = get_url()
+    database = make_url(url).database
+    if is_sqlite(url) and database and database != ":memory:":
+        Path(database).parent.mkdir(parents=True, exist_ok=True)
+    # Plain engine on purpose: SQLite foreign keys stay off, so batch-mode table
+    # rebuilds cannot trigger ON DELETE CASCADE
+    connectable = create_engine(url, poolclass=pool.NullPool)
 
     with connectable.connect() as connection:
         context.configure(
             connection=connection,
+            # SQLite cannot ALTER most things; Alembic rebuilds the table instead
+            render_as_batch=is_sqlite(url),
             target_metadata=target_metadata,
             compare_server_default=True,
         )

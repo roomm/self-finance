@@ -1,9 +1,9 @@
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, StatementError
 from sqlalchemy.orm import Session
 
 from bank_poc.models import (
@@ -201,4 +201,35 @@ def test_budget_is_unique_per_category_and_month(db_session: Session) -> None:
     )
 
     with pytest.raises(IntegrityError):
+        db_session.flush()
+
+
+def test_datetimes_are_returned_as_utc(db_session: Session) -> None:
+    account = make_account(db_session)
+    bank_session = account.bank_session
+    assert bank_session is not None
+    madrid = timezone(timedelta(hours=1))
+    bank_session.valid_until = datetime(2027, 6, 1, 12, 0, tzinfo=madrid)
+    db_session.flush()
+    db_session.expire_all()
+
+    loaded = db_session.get(BankSession, bank_session.id)
+    assert loaded is not None
+    assert loaded.valid_until == datetime(2027, 6, 1, 11, 0, tzinfo=UTC)
+    assert loaded.valid_until.tzinfo == UTC
+    assert loaded.created_at.tzinfo == UTC
+    assert loaded.valid_until > datetime.now(UTC)
+
+
+def test_naive_datetimes_are_rejected(db_session: Session) -> None:
+    db_session.add(
+        BankSession(
+            session_id="naive",
+            aspsp_name="Banco Sabadell",
+            aspsp_country="ES",
+            valid_until=datetime(2027, 1, 1),  # noqa: DTZ001
+        )
+    )
+
+    with pytest.raises(StatementError, match="Naive datetimes"):
         db_session.flush()

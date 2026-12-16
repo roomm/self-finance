@@ -8,8 +8,18 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
+from bank_poc.db import create_db_engine
+
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 POSTGRES_IMAGE = "postgres:19-alpine"
+
+
+def pytest_addoption(parser: pytest.Parser) -> None:
+    parser.addoption(
+        "--postgres",
+        action="store_true",
+        help="Run database tests against PostgreSQL (testcontainers) instead of SQLite",
+    )
 
 
 def alembic_config(url: str) -> Config:
@@ -18,15 +28,30 @@ def alembic_config(url: str) -> Config:
     return cfg
 
 
+def sqlite_url(path: Path) -> str:
+    return f"sqlite:///{path.as_posix()}"
+
+
 @pytest.fixture(scope="session")
-def postgres_url() -> Iterator[str]:
+def use_postgres(request: pytest.FixtureRequest) -> bool:
+    return bool(request.config.getoption("--postgres"))
+
+
+@pytest.fixture(scope="session")
+def database_url(
+    use_postgres: bool, tmp_path_factory: pytest.TempPathFactory
+) -> Iterator[str]:
+    if not use_postgres:
+        yield sqlite_url(tmp_path_factory.mktemp("db") / "test.db")
+        return
+
     try:
         from testcontainers.community.postgres import PostgresContainer
 
         container = PostgresContainer(POSTGRES_IMAGE, driver="psycopg")
         container.start()
     except Exception as exc:  # Docker not available
-        pytest.skip(f"PostgreSQL test container unavailable: {exc}")
+        pytest.fail(f"PostgreSQL test container unavailable: {exc}")
     try:
         yield container.get_connection_url()
     finally:
@@ -34,9 +59,9 @@ def postgres_url() -> Iterator[str]:
 
 
 @pytest.fixture(scope="session")
-def engine(postgres_url: str) -> Iterator[Engine]:
-    command.upgrade(alembic_config(postgres_url), "head")
-    engine = create_engine(postgres_url)
+def engine(database_url: str) -> Iterator[Engine]:
+    command.upgrade(alembic_config(database_url), "head")
+    engine = create_db_engine(database_url)
     yield engine
     engine.dispose()
 
@@ -55,16 +80,22 @@ def db_session(engine: Engine) -> Iterator[Session]:
 
 
 @pytest.fixture
-def empty_database_url(postgres_url: str) -> Iterator[str]:
-    """A fresh, empty database in the shared container (for migration tests)."""
+def empty_database_url(
+    database_url: str, use_postgres: bool, tmp_path: Path
+) -> Iterator[str]:
+    """A fresh, empty database (for migration tests)."""
+    if not use_postgres:
+        yield sqlite_url(tmp_path / "migration_check.db")
+        return
+
     name = "migration_check"
-    admin = create_engine(postgres_url, isolation_level="AUTOCOMMIT")
+    admin = create_engine(database_url, isolation_level="AUTOCOMMIT")
     with admin.connect() as conn:
         conn.execute(text(f"DROP DATABASE IF EXISTS {name}"))
         conn.execute(text(f"CREATE DATABASE {name}"))
     try:
         yield (
-            make_url(postgres_url)
+            make_url(database_url)
             .set(database=name)
             .render_as_string(hide_password=False)
         )
