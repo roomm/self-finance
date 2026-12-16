@@ -90,7 +90,7 @@ Requirements are in `README.md`. Each phase ends with working, tested software.
    - Progress and the monthly contribution needed to reach each goal.
 6. Settings: AI provider, model and confidence threshold.
 7. Generate the OpenAPI docs, and generate a typed TypeScript client from them for the frontend.
-8. Write API tests with pytest and httpx.
+8. Write API tests with pytest and httpx2.
 
 ## Phase 6 – Frontend (React)
 1. Base setup: Vite, React, TypeScript, React Router, TanStack Query, a UI library (for example shadcn/ui) and Recharts.

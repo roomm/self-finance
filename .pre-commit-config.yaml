@@ -5,6 +5,8 @@ repos:
       - id: trailing-whitespace
       - id: end-of-file-fixer
       - id: check-yaml
+        # --unsafe: allow Compose tags such as !override
+        args: [--unsafe]
       - id: check-json
         exclude: ^frontend/tsconfig.*\.json$
       - id: check-added-large-files

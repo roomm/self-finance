@@ -1,0 +1,27 @@
+# Development overrides, applied automatically by `docker compose up`.
+# For a production-like run: docker compose -f docker-compose.yml up
+services:
+  db:
+    ports:
+      - "127.0.0.1:5432:5432"
+
+  backend:
+    build:
+      target: dev
+    environment:
+      WATCHFILES_FORCE_POLLING: "true"
+    volumes:
+      - ./backend/src:/app/src
+      - ./backend/tests:/app/tests
+
+  frontend:
+    build:
+      target: dev
+    environment:
+      VITE_API_PROXY_TARGET: http://backend:8000
+      VITE_USE_POLLING: "true"
+    volumes: !override
+      - ./frontend:/app
+      - /app/node_modules
+    ports: !override
+      - "127.0.0.1:5173:5173"

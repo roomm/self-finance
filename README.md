@@ -38,7 +38,26 @@ Estructura: `backend/` (FastAPI, gestionado con `uv`) y `frontend/` (React con V
 # Configuración
 Copy-Item .env.example .env   # y rellena los valores
 uv run --directory backend pre-commit install
+```
 
+### Docker
+
+```powershell
+# Desarrollo (con recarga en caliente): frontend en http://localhost:5173, API en http://localhost:8000
+docker compose up -d --build
+
+# Con el LLM local (llama.cpp): pon un modelo .gguf en ./models y define LLAMACPP_MODEL_FILE en .env
+docker compose --profile local-llm up -d --build
+
+# Modo producción (nginx): http://localhost:8080
+docker compose -f docker-compose.yml up -d --build
+
+docker compose down
+```
+
+### Sin Docker
+
+```powershell
 # Backend
 cd backend
 uv sync
