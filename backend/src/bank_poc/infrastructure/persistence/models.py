@@ -254,6 +254,8 @@ class TransactionCategoryModel(TimestampMixin, Base):
     confidence: Mapped[Decimal | None] = mapped_column(Numeric(4, 3))
     confirmed: Mapped[bool] = mapped_column(server_default=false())
 
+    rule: Mapped[CategoryRuleModel | None] = relationship()
+
 
 class BudgetModel(TimestampMixin, Base):
     __tablename__ = "budgets"

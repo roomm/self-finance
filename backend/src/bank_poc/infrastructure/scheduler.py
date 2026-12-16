@@ -7,7 +7,8 @@ from zoneinfo import ZoneInfo
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 
-from bank_poc.application.use_cases.sync_accounts import CheckSyncCatchUp, SyncAccounts
+from bank_poc.application.use_cases.sync_accounts import CheckSyncCatchUp
+from bank_poc.composition import build_sync, create_classifier
 from bank_poc.config import Settings
 from bank_poc.infrastructure.enable_banking.client import (
     EnableBankingClient,
@@ -32,12 +33,13 @@ def scheduled_sync(settings: Settings, *, catch_up: bool = False) -> None:
     except (EnableBankingError, OSError) as exc:
         logger.warning("Scheduled sync skipped: %s", exc)
         return
+    classifier = create_classifier(settings)
     try:
-        SyncAccounts(
-            uow, gateway, overlap_days=settings.sync_overlap_days
-        ).run_in_background()
+        build_sync(uow, gateway, settings, classifier).run_in_background()
     finally:
         gateway.close()
+        if classifier is not None:
+            classifier.close()
 
 
 def create_scheduler(settings: Settings) -> BackgroundScheduler:

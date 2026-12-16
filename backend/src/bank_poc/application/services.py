@@ -1,7 +1,7 @@
 """Operations shared by several use cases. Callers own the commit."""
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 
 from bank_poc.application.ports.bank_gateway import AuthorizedSession
@@ -22,6 +22,8 @@ class UpsertStats:
     updated: int = 0
     removed: int = 0
     skipped: int = 0
+    # Inserted entities; their ids are available once committed
+    new: list[Transaction] = field(default_factory=list)
 
 
 def save_authorized_session(
@@ -98,7 +100,9 @@ def upsert_transactions(
     for hash_, record in incoming.items():
         transaction = existing.get(hash_)
         if transaction is None:
-            uow.transactions.add(Transaction.from_record(account.id, hash_, record))
+            transaction = Transaction.from_record(account.id, hash_, record)
+            uow.transactions.add(transaction)
+            stats.new.append(transaction)
             stats.inserted += 1
         elif transaction.update_from(record):
             stats.updated += 1

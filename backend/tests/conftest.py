@@ -5,12 +5,14 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, create_engine, func, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 # Never start the background sync scheduler from tests
 os.environ["SCHEDULER_ENABLED"] = "false"
+# Nor call a real model configured in a developer's .env
+os.environ["LLM_PROVIDER"] = "none"
 
 from bank_poc.infrastructure.persistence.database import (  # noqa: E402
     create_db_engine,
@@ -92,12 +94,21 @@ def db_session(engine: Engine) -> Iterator[Session]:
 def session_factory(engine: Engine) -> Iterator[sessionmaker[Session]]:
     """Real (committing) sessions, for code that opens its own sessions.
 
-    Data is deleted after the test; the seeded categories are kept.
+    Data is deleted after the test; the seeded categories and rules are kept.
     """
+    seeded = {"categories", "category_rules"}
+    tables = Base.metadata.tables
+    with engine.connect() as conn:
+        max_ids = {
+            name: conn.scalar(select(func.max(tables[name].c.id))) or 0
+            for name in seeded
+        }
     yield sessionmaker(bind=engine, expire_on_commit=False)
     with engine.begin() as conn:
         for table in reversed(Base.metadata.sorted_tables):
-            if table.name != "categories":
+            if table.name in seeded:
+                conn.execute(table.delete().where(table.c.id > max_ids[table.name]))
+            else:
                 conn.execute(table.delete())
 
 

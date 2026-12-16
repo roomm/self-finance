@@ -2,7 +2,7 @@
 
 import logging
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from bank_poc.application.clock import Clock, utc_now
@@ -10,6 +10,9 @@ from bank_poc.application.errors import SyncAlreadyRunningError
 from bank_poc.application.ports.bank_gateway import BankGateway, BankGatewayError
 from bank_poc.application.ports.unit_of_work import UnitOfWork
 from bank_poc.application.services import upsert_transactions
+from bank_poc.application.use_cases.categorize_transactions import (
+    CategorizeTransactions,
+)
 from bank_poc.domain.banking import (
     Account,
     SyncRun,
@@ -33,9 +36,10 @@ class SyncResult:
     fetched_count: int
     inserted_count: int
     error: str | None
+    new_transaction_ids: tuple[int, ...] = field(default=(), repr=False)
 
     @classmethod
-    def of(cls, run: SyncRun) -> SyncResult:
+    def of(cls, run: SyncRun, new_ids: tuple[int, ...] = ()) -> SyncResult:
         return cls(
             run_id=run.id,
             account_id=run.account_id,
@@ -43,21 +47,26 @@ class SyncResult:
             fetched_count=run.fetched_count,
             inserted_count=run.inserted_count,
             error=run.error,
+            new_transaction_ids=new_ids,
         )
 
 
 class SyncAccounts:
+    """With a `categorizer`, new transactions are categorized after the sync."""
+
     def __init__(
         self,
         uow: UnitOfWork,
         gateway: BankGateway,
         *,
         overlap_days: int,
+        categorizer: CategorizeTransactions | None = None,
         clock: Clock = utc_now,
     ) -> None:
         self._uow = uow
         self._gateway = gateway
         self._overlap_days = overlap_days
+        self._categorizer = categorizer
         self._clock = clock
 
     @staticmethod
@@ -81,7 +90,9 @@ class SyncAccounts:
                 accounts = uow.accounts.list_with_active_consent()
                 if not accounts:
                     raise ConsentRequiredError("No account with an active bank consent")
-                return [self._sync_account(uow, account) for account in accounts]
+                results = [self._sync_account(uow, account) for account in accounts]
+            self._categorize(results)
+            return results
         finally:
             _sync_lock.release()
 
@@ -93,6 +104,18 @@ class SyncAccounts:
             logger.warning("Synchronization skipped: %s", exc)
         except Exception:
             logger.exception("Synchronization failed")
+
+    def _categorize(self, results: list[SyncResult]) -> None:
+        """Rules on every uncategorized transaction; the AI only on new ones."""
+        if self._categorizer is None:
+            return
+        try:
+            self._categorizer.execute(
+                ai_ids=[i for result in results for i in result.new_transaction_ids]
+            )
+        except Exception:
+            # The synced data is already committed
+            logger.exception("Categorization after the sync failed")
 
     def _sync_account(self, uow: UnitOfWork, account: Account) -> SyncResult:
         run = SyncRun.start(account.id, self._clock())
@@ -122,6 +145,7 @@ class SyncAccounts:
                 fetched=stats.fetched, inserted=stats.inserted, now=self._clock()
             )
             uow.commit()
+            new_ids = tuple(transaction.id for transaction in stats.new)
         except Exception as exc:
             # Keep no partial data
             uow.rollback()
@@ -140,7 +164,7 @@ class SyncAccounts:
             stats.updated,
             stats.removed,
         )
-        return SyncResult.of(run)
+        return SyncResult.of(run, new_ids)
 
     def _fail(self, uow: UnitOfWork, run: SyncRun, exc: Exception) -> SyncResult:
         run.fail(str(exc), self._clock())

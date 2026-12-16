@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Protocol
 
 from bank_poc.domain.banking import (
@@ -11,6 +12,7 @@ from bank_poc.domain.banking import (
     SyncRun,
     Transaction,
 )
+from bank_poc.domain.categories import Category, CategoryRule, TransactionCategory
 
 
 class BankSessionRepository(Protocol):
@@ -58,6 +60,16 @@ class TransactionRepository(Protocol):
 
     def delete(self, transaction: Transaction) -> None: ...
 
+    def get(self, transaction_id: int) -> Transaction | None: ...
+
+    def get_many(self, ids: Sequence[int]) -> dict[int, Transaction]: ...
+
+    def list_uncategorized(
+        self, *, ids: Sequence[int] | None = None, limit: int | None = None
+    ) -> Sequence[Transaction]:
+        """Transactions without a category (only `ids`, if given), newest first."""
+        ...
+
     def find_by_dedup_hashes(self, hashes: Sequence[str]) -> dict[str, Transaction]: ...
 
     def latest_booked_date(self, account_id: int) -> date | None: ...
@@ -69,6 +81,40 @@ class TransactionRepository(Protocol):
         ...
 
     def count_by_account(self) -> dict[int, int]: ...
+
+
+class CategoryRepository(Protocol):
+    def add(self, category: Category) -> None: ...
+
+    def get(self, category_id: int) -> Category | None: ...
+
+    def list_all(self) -> Sequence[Category]: ...
+
+
+class CategoryRuleRepository(Protocol):
+    def add(self, rule: CategoryRule) -> None: ...
+
+    def list_active(self) -> Sequence[CategoryRule]: ...
+
+
+class TransactionCategoryRepository(Protocol):
+    def add(self, assignment: TransactionCategory) -> None: ...
+
+    def get(self, transaction_id: int) -> TransactionCategory | None: ...
+
+    def list_unconfirmed_ai(self) -> Sequence[TransactionCategory]: ...
+
+    def list_confirmed(self, limit: int) -> Sequence[TransactionCategory]:
+        """Categories confirmed by the user, most recently changed first."""
+        ...
+
+    def pending_review(
+        self, threshold: Decimal, *, limit: int, offset: int = 0
+    ) -> Sequence[TransactionCategory]:
+        """Unconfirmed AI suggestions below `threshold`, newest transactions first."""
+        ...
+
+    def count_pending_review(self, threshold: Decimal) -> int: ...
 
 
 class SyncRunRepository(Protocol):

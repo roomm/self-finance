@@ -25,12 +25,16 @@ from bank_poc.domain.banking import (
     SyncRun,
     Transaction,
 )
+from bank_poc.domain.categories import Category, CategoryRule, TransactionCategory
 from bank_poc.infrastructure.persistence.models import (
     AccountModel,
     BankAuthRequestModel,
     BankSessionModel,
     Base,
+    CategoryModel,
+    CategoryRuleModel,
     SyncRunModel,
+    TransactionCategoryModel,
     TransactionModel,
 )
 
@@ -42,7 +46,8 @@ class EntityMapping[E: DataclassInstance, M: Base]:
     """Entity fields map to model attributes of the same name.
 
     `relations` are references to other mapped entities (many-to-one); every
-    other field except `id` is copied as a value.
+    other field except `id` is copied as a value. Entities without an `id`
+    field are identified by other columns (e.g. a foreign key).
     """
 
     def __init__(
@@ -51,6 +56,7 @@ class EntityMapping[E: DataclassInstance, M: Base]:
         self.entity = entity
         self.model = model
         self.relations = tuple(relations)
+        self.has_id = any(f.name == "id" for f in dataclasses.fields(entity))
         self.values = tuple(
             f.name
             for f in dataclasses.fields(entity)
@@ -66,6 +72,11 @@ AUTH_REQUESTS = EntityMapping(BankAuthRequest, BankAuthRequestModel)
 ACCOUNTS = EntityMapping(Account, AccountModel, relations=["bank_session"])
 TRANSACTIONS = EntityMapping(Transaction, TransactionModel)
 SYNC_RUNS = EntityMapping(SyncRun, SyncRunModel)
+CATEGORIES = EntityMapping(Category, CategoryModel, relations=["parent"])
+CATEGORY_RULES = EntityMapping(CategoryRule, CategoryRuleModel)
+TRANSACTION_CATEGORIES = EntityMapping(
+    TransactionCategory, TransactionCategoryModel, relations=["rule"]
+)
 
 _MAPPINGS: Sequence[EntityMapping[Any, Any]] = (
     BANK_SESSIONS,
@@ -73,6 +84,9 @@ _MAPPINGS: Sequence[EntityMapping[Any, Any]] = (
     ACCOUNTS,
     TRANSACTIONS,
     SYNC_RUNS,
+    CATEGORIES,
+    CATEGORY_RULES,
+    TRANSACTION_CATEGORIES,
 )
 _BY_ENTITY: dict[type, EntityMapping[Any, Any]] = {m.entity: m for m in _MAPPINGS}
 _BY_MODEL: dict[type, EntityMapping[Any, Any]] = {m.model: m for m in _MAPPINGS}
@@ -121,8 +135,9 @@ class EntityTracker:
                 self._to_model(_BY_ENTITY[type(entity)], entity, model)
         self.session.flush()
         for entity, model in self._models.items():
-            # Assigned by the database on insert
-            entity.id = cast(Any, model).id
+            if _BY_ENTITY[type(entity)].has_id:
+                # Assigned by the database on insert
+                entity.id = cast(Any, model).id
 
     def commit(self) -> None:
         self.flush()
@@ -190,7 +205,8 @@ class EntityTracker:
         for name, value in data.items():
             if name not in mapping.init_fields:
                 setattr(entity, name, value)
-        entity.id = cast(Any, model).id
+        if mapping.has_id:
+            entity.id = cast(Any, model).id
         self._register(entity, model)
         return entity
 

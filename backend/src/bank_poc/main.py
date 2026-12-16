@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Response, status
 
-from bank_poc.api import bank, sync
+from bank_poc.api import bank, categories, sync
 from bank_poc.config import get_settings
 from bank_poc.infrastructure.persistence import database
 from bank_poc.infrastructure.scheduler import create_scheduler
@@ -32,6 +32,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="Personal Finance API", lifespan=lifespan)
 app.include_router(bank.router)
 app.include_router(sync.router)
+app.include_router(categories.router)
 
 
 @app.get("/api/health")

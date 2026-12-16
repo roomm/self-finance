@@ -15,3 +15,15 @@ class BankNotFoundError(ApplicationError):
 
 class AccountNotFoundError(ApplicationError):
     pass
+
+
+class TransactionNotFoundError(ApplicationError):
+    pass
+
+
+class CategoryNotFoundError(ApplicationError):
+    pass
+
+
+class NotCategorizedError(ApplicationError):
+    """The transaction has no category to confirm."""

@@ -47,8 +47,8 @@ Arquitectura por capas en `backend/src/bank_poc/` (las dependencias apuntan haci
 | Capa | Contenido |
 |---|---|
 | `domain/` | Entidades (dataclasses puras) y reglas de negocio, sin dependencias de frameworks. |
-| `application/` | Casos de uso (`use_cases/`) y puertos (`ports.py`: repositorios, Unit of Work, pasarela bancaria). |
-| `infrastructure/` | Adaptadores: SQLAlchemy (modelos declarativos, mappers dominio ↔ ORM, repositorios, Unit of Work), cliente Enable Banking, scheduler. |
+| `application/` | Casos de uso (`use_cases/`) y puertos (`ports/`: repositorios, Unit of Work, pasarela bancaria, clasificador de IA). |
+| `infrastructure/` | Adaptadores: SQLAlchemy (modelos declarativos, mappers dominio ↔ ORM, repositorios, Unit of Work), cliente Enable Banking, proveedores de LLM (OpenRouter, llama.cpp), scheduler. |
 | `api/` | Routers FastAPI: validan la entrada, llaman a un caso de uso y traducen errores a HTTP. |
 
 Toda la lógica de negocio vive en los casos de uso. Cada uno recibe un Unit of Work (que expone los repositorios y confirma o descarta los cambios) y, si lo necesita, la pasarela bancaria. Las entidades de dominio no conocen la base de datos: los repositorios consultan los modelos ORM (`models.py`) y devuelven entidades, y el `EntityTracker` de cada Unit of Work (`mappers.py`) traslada sus cambios a los modelos antes de cada consulta y al confirmar. Los tests unitarios usan dobles en memoria (`tests/fakes.py`); los de integración, la base de datos real.
@@ -97,6 +97,8 @@ uv run alembic revision --autogenerate -m "describe change"
 # Sincronización bancaria (desde backend/)
 uv run python -m bank_poc.cli import-poc   # importa data/session.json y data/transactions.json del POC
 uv run python -m bank_poc.cli sync         # sincroniza ahora todas las cuentas
+uv run python -m bank_poc.cli categorize  # aplica las reglas a los movimientos sin categoría
+uv run python -m bank_poc.cli categorize --ai --limit 200  # y la IA a los 200 más recientes que queden
 
 # Frontend
 cd frontend
@@ -113,3 +115,18 @@ pnpm lint ; pnpm test ; pnpm build
 4. `GET /api/bank/status` indica los días que le quedan al consentimiento y si hay que renovarlo; `GET /api/sync/runs` muestra el historial de sincronizaciones.
 
 Si ya tenías los ficheros del POC (`backend/data/session.json` y `transactions.json`), impórtalos una vez con `uv run python -m bank_poc.cli import-poc` (en Docker: `docker compose exec backend python -m bank_poc.cli import-poc`).
+
+### Categorización
+
+1. **Reglas**: la migración inicial crea las categorías y unas 120 reglas genéricas para comercios y conceptos españoles (Mercadona, Endesa, nómina, comisiones...). Se aplican por prioridad (menor primero) a todos los movimientos sin categoría, tras cada sincronización y con `cli categorize`. Pueden buscar en el concepto o en el ordenante/beneficiario, y ser `contains`, `exact` o `regex`; no distinguen mayúsculas ni acentos.
+2. **IA**: si `LLM_PROVIDER` es `openrouter` o `llamacpp`, tras cada sincronización se envían a la IA solo los movimientos **nuevos** que ninguna regla categorizó. Para el histórico usa `cli categorize --ai --limit N`. El modelo recibe las categorías finales, ejemplos ya confirmados por ti (`AI_EXAMPLE_COUNT`) y lotes de `AI_BATCH_SIZE` movimientos. Antes de enviarlos se enmascaran los IBAN, los números largos (tarjetas, referencias) y las palabras de `AI_REDACT_TERMS` (p. ej. tu nombre).
+3. **Revisión**: las sugerencias con confianza menor que `AI_CONFIDENCE_THRESHOLD` (0,8 por defecto) quedan pendientes.
+
+| Endpoint | Uso |
+|---|---|
+| `GET /api/categories` | Categorías con su ruta (`Alimentación > Supermercado`). |
+| `GET /api/review?limit=50&offset=0` | Sugerencias de la IA pendientes de revisar, de la más reciente a la más antigua. |
+| `POST /api/transactions/{id}/category/confirm` | Confirma la categoría actual. |
+| `PUT /api/transactions/{id}/category` | Corrige la categoría: `{"category_id": 12, "rule": {"pattern": "BAR PACO"}}`. Con `rule` se crea una regla y se aplica a los movimientos sin categoría y a las sugerencias sin confirmar. |
+
+Las categorías confirmadas o puestas a mano nunca se sobrescriben. Las asignadas por reglas no se recalculan al crear reglas nuevas.

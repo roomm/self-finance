@@ -9,7 +9,10 @@ from bank_poc.infrastructure.persistence.repositories import (
     SqlAlchemyAccountRepository,
     SqlAlchemyBankAuthRequestRepository,
     SqlAlchemyBankSessionRepository,
+    SqlAlchemyCategoryRepository,
+    SqlAlchemyCategoryRuleRepository,
     SqlAlchemySyncRunRepository,
+    SqlAlchemyTransactionCategoryRepository,
     SqlAlchemyTransactionRepository,
 )
 
@@ -28,6 +31,9 @@ class SqlAlchemyUnitOfWork:
     accounts: SqlAlchemyAccountRepository
     transactions: SqlAlchemyTransactionRepository
     sync_runs: SqlAlchemySyncRunRepository
+    categories: SqlAlchemyCategoryRepository
+    category_rules: SqlAlchemyCategoryRuleRepository
+    transaction_categories: SqlAlchemyTransactionCategoryRepository
 
     def __init__(self, session_factory: SessionFactory) -> None:
         self._session_factory = session_factory
@@ -53,6 +59,9 @@ class SqlAlchemyUnitOfWork:
         self.accounts = SqlAlchemyAccountRepository(tracker)
         self.transactions = SqlAlchemyTransactionRepository(tracker)
         self.sync_runs = SqlAlchemySyncRunRepository(tracker)
+        self.categories = SqlAlchemyCategoryRepository(tracker)
+        self.category_rules = SqlAlchemyCategoryRuleRepository(tracker)
+        self.transaction_categories = SqlAlchemyTransactionCategoryRepository(tracker)
         return self
 
     def __exit__(

@@ -7,7 +7,10 @@ from bank_poc.application.ports.repositories import (
     AccountRepository,
     BankAuthRequestRepository,
     BankSessionRepository,
+    CategoryRepository,
+    CategoryRuleRepository,
     SyncRunRepository,
+    TransactionCategoryRepository,
     TransactionRepository,
 )
 
@@ -34,6 +37,15 @@ class UnitOfWork(Protocol):
 
     @property
     def sync_runs(self) -> SyncRunRepository: ...
+
+    @property
+    def categories(self) -> CategoryRepository: ...
+
+    @property
+    def category_rules(self) -> CategoryRuleRepository: ...
+
+    @property
+    def transaction_categories(self) -> TransactionCategoryRepository: ...
 
     def __enter__(self) -> Self: ...
 

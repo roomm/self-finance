@@ -1,4 +1,4 @@
-"""Command line tools: `python -m bank_poc.cli {import-poc,sync}`."""
+"""Command line tools: `python -m bank_poc.cli {import-poc,sync,categorize}`."""
 
 import argparse
 import json
@@ -11,7 +11,7 @@ from bank_poc.application.use_cases.import_bank_data import (
     ImportBankSession,
     ImportTransactions,
 )
-from bank_poc.application.use_cases.sync_accounts import SyncAccounts
+from bank_poc.composition import build_categorizer, build_sync, create_classifier
 from bank_poc.config import get_settings
 from bank_poc.infrastructure.enable_banking.client import EnableBankingClient
 from bank_poc.infrastructure.enable_banking.gateway import (
@@ -62,12 +62,13 @@ def sync(_args: argparse.Namespace) -> None:
     settings = get_settings()
     gateway = EnableBankingGateway(EnableBankingClient.from_settings(settings))
     uow = SqlAlchemyUnitOfWork(database.get_sessionmaker())
+    classifier = create_classifier(settings)
     try:
-        results = SyncAccounts(
-            uow, gateway, overlap_days=settings.sync_overlap_days
-        ).execute()
+        results = build_sync(uow, gateway, settings, classifier).execute()
     finally:
         gateway.close()
+        if classifier is not None:
+            classifier.close()
     for result in results:
         print(
             f"Account {result.account_id}: {result.status}, {result.fetched_count} "
@@ -76,6 +77,34 @@ def sync(_args: argparse.Namespace) -> None:
         )
     if any(result.error is not None for result in results):
         sys.exit(1)
+
+
+def categorize(args: argparse.Namespace) -> None:
+    settings = get_settings()
+    classifier = create_classifier(settings) if args.ai else None
+    if args.ai and classifier is None:
+        raise SystemExit("AI categorization is not configured (LLM_PROVIDER)")
+    uow = SqlAlchemyUnitOfWork(database.get_sessionmaker())
+    try:
+        result = build_categorizer(uow, settings, classifier).execute(
+            use_ai=args.ai, ai_limit=args.limit
+        )
+    finally:
+        if classifier is not None:
+            classifier.close()
+    print(f"{result.by_rules} categorized by rules")
+    if args.ai:
+        print(f"{result.by_ai} categorized by AI, {result.pending_review} to review")
+    if result.ai_error:
+        print(f"AI stopped early: {result.ai_error}")
+        sys.exit(1)
+
+
+def positive_int(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return number
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -99,6 +128,21 @@ def main(argv: list[str] | None = None) -> None:
     commands.add_parser("sync", help="Synchronize all accounts now").set_defaults(
         handler=sync
     )
+
+    categorizer = commands.add_parser(
+        "categorize",
+        help="Apply the rules to uncategorized transactions (and the AI with --ai)",
+    )
+    categorizer.add_argument(
+        "--ai", action="store_true", help="Also ask the AI for the rest"
+    )
+    categorizer.add_argument(
+        "--limit",
+        type=positive_int,
+        default=200,
+        help="Most transactions sent to the AI, newest first (default: 200)",
+    )
+    categorizer.set_defaults(handler=categorize)
 
     args = parser.parse_args(argv)
     args.handler(args)

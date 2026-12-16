@@ -9,6 +9,10 @@ class ConsentRequiredError(DomainError):
     """The bank consent is missing, expired or revoked: re-authorize."""
 
 
+class InvalidRuleError(DomainError):
+    """A categorization rule cannot be created as given."""
+
+
 class AuthorizationError(DomainError):
     """A bank authorization callback cannot be accepted."""
 

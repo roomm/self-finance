@@ -1,5 +1,6 @@
 """In-memory adapters for testing the use cases without database or bank."""
 
+import dataclasses
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -14,6 +15,13 @@ from bank_poc.application.ports.bank_gateway import (
     BankGatewayError,
     BankInfo,
 )
+from bank_poc.application.ports.classifier import (
+    CategoryOption,
+    ClassificationExample,
+    ClassificationItem,
+    ClassifierError,
+    Suggestion,
+)
 from bank_poc.domain.banking import (
     Account,
     BankAuthRequest,
@@ -24,6 +32,13 @@ from bank_poc.domain.banking import (
     SyncStatus,
     Transaction,
     TransactionStatus,
+)
+from bank_poc.domain.categories import (
+    Category,
+    CategoryKind,
+    CategoryRule,
+    CategorySource,
+    TransactionCategory,
 )
 
 NOW = datetime(2026, 12, 20, 10, 0, tzinfo=UTC)
@@ -45,7 +60,8 @@ class Store:
     def add(self, obj: Any) -> None:
         if obj in self.all(type(obj)):
             return
-        if getattr(obj, "id", None) is None:
+        has_id = any(f.name == "id" for f in dataclasses.fields(obj))
+        if has_id and getattr(obj, "id", None) is None:
             obj.id = next(self._ids)
         self.all(type(obj)).append(obj)
         self._added.append(obj)
@@ -160,6 +176,29 @@ class InMemoryTransactionRepository:
     def delete(self, transaction: Transaction) -> None:
         self._store.delete(transaction)
 
+    def get(self, transaction_id: int) -> Transaction | None:
+        return next((t for t in self._all() if t.id == transaction_id), None)
+
+    def get_many(self, ids: Sequence[int]) -> dict[int, Transaction]:
+        wanted = set(ids)
+        return {t.id: t for t in self._all() if t.id in wanted}
+
+    def list_uncategorized(
+        self, *, ids: Sequence[int] | None = None, limit: int | None = None
+    ) -> Sequence[Transaction]:
+        categorized = {a.transaction_id for a in self._store.all(TransactionCategory)}
+        wanted = None if ids is None else set(ids)
+        found = sorted(
+            (
+                t
+                for t in self._all()
+                if t.id not in categorized and (wanted is None or t.id in wanted)
+            ),
+            key=_newest_first_key,
+            reverse=True,
+        )
+        return found[:limit]
+
     def find_by_dedup_hashes(self, hashes: Sequence[str]) -> dict[str, Transaction]:
         wanted = set(hashes)
         return {t.dedup_hash: t for t in self._all() if t.dedup_hash in wanted}
@@ -190,6 +229,97 @@ class InMemoryTransactionRepository:
         for t in self._all():
             counts[t.account_id] = counts.get(t.account_id, 0) + 1
         return counts
+
+
+def _newest_first_key(transaction: Transaction) -> tuple[bool, date, int]:
+    booking_date = transaction.booking_date
+    return (booking_date is None, booking_date or date.min, transaction.id)
+
+
+class InMemoryCategoryRepository:
+    def __init__(self, store: Store) -> None:
+        self._store = store
+
+    def add(self, category: Category) -> None:
+        if category.parent is not None:
+            self._store.add(category.parent)
+        self._store.add(category)
+
+    def get(self, category_id: int) -> Category | None:
+        categories: list[Category] = self._store.all(Category)
+        return next((c for c in categories if c.id == category_id), None)
+
+    def list_all(self) -> Sequence[Category]:
+        return sorted(self._store.all(Category), key=lambda c: c.id)
+
+
+class InMemoryCategoryRuleRepository:
+    def __init__(self, store: Store) -> None:
+        self._store = store
+
+    def add(self, rule: CategoryRule) -> None:
+        self._store.add(rule)
+
+    def list_active(self) -> Sequence[CategoryRule]:
+        rules: list[CategoryRule] = self._store.all(CategoryRule)
+        return sorted(
+            (r for r in rules if r.is_active), key=lambda r: (r.priority, r.id)
+        )
+
+
+class InMemoryTransactionCategoryRepository:
+    def __init__(self, store: Store) -> None:
+        self._store = store
+        # Insertion/update order stands in for `updated_at`
+        self._changes = count()
+        self._changed: dict[int, int] = {}
+
+    def _all(self) -> list[TransactionCategory]:
+        return self._store.all(TransactionCategory)
+
+    def add(self, assignment: TransactionCategory) -> None:
+        if assignment.rule is not None:
+            self._store.add(assignment.rule)
+        self._store.add(assignment)
+        self.touch(assignment)
+
+    def touch(self, assignment: TransactionCategory) -> None:
+        self._changed[assignment.transaction_id] = next(self._changes)
+
+    def get(self, transaction_id: int) -> TransactionCategory | None:
+        return next(
+            (a for a in self._all() if a.transaction_id == transaction_id), None
+        )
+
+    def list_unconfirmed_ai(self) -> Sequence[TransactionCategory]:
+        return [
+            a for a in self._all() if a.source == CategorySource.AI and not a.confirmed
+        ]
+
+    def list_confirmed(self, limit: int) -> Sequence[TransactionCategory]:
+        confirmed = [a for a in self._all() if a.confirmed]
+        confirmed.sort(
+            key=lambda a: (self._changed.get(a.transaction_id, -1), a.transaction_id),
+            reverse=True,
+        )
+        return confirmed[:limit]
+
+    def _pending(self, threshold: Decimal) -> list[TransactionCategory]:
+        return [a for a in self._all() if a.needs_review(threshold)]
+
+    def pending_review(
+        self, threshold: Decimal, *, limit: int, offset: int = 0
+    ) -> Sequence[TransactionCategory]:
+        transactions = {t.id: t for t in self._store.all(Transaction)}
+        pending = sorted(
+            self._pending(threshold),
+            key=lambda a: _newest_first_key(transactions[a.transaction_id]),
+            reverse=True,
+        )
+        return pending[offset : offset + limit]
+
+    def count_pending_review(self, threshold: Decimal) -> int:
+        return len(self._pending(threshold))
 
 
 class InMemorySyncRunRepository:
@@ -232,6 +362,9 @@ class InMemoryUnitOfWork:
         self._accounts = InMemoryAccountRepository(self.store)
         self._transactions = InMemoryTransactionRepository(self.store)
         self._sync_runs = InMemorySyncRunRepository(self.store)
+        self._categories = InMemoryCategoryRepository(self.store)
+        self._category_rules = InMemoryCategoryRuleRepository(self.store)
+        self._transaction_categories = InMemoryTransactionCategoryRepository(self.store)
 
     @property
     def bank_sessions(self) -> InMemoryBankSessionRepository:
@@ -252,6 +385,18 @@ class InMemoryUnitOfWork:
     @property
     def sync_runs(self) -> InMemorySyncRunRepository:
         return self._sync_runs
+
+    @property
+    def categories(self) -> InMemoryCategoryRepository:
+        return self._categories
+
+    @property
+    def category_rules(self) -> InMemoryCategoryRuleRepository:
+        return self._category_rules
+
+    @property
+    def transaction_categories(self) -> InMemoryTransactionCategoryRepository:
+        return self._transaction_categories
 
     def __enter__(self) -> Self:
         assert not self.active, "unit of work already active"
@@ -303,6 +448,85 @@ class InMemoryUnitOfWork:
         self.accounts.add(account)
         self.store.commit()
         return account
+
+    def add_category(
+        self,
+        name: str,
+        *,
+        parent: Category | None = None,
+        kind: CategoryKind = CategoryKind.EXPENSE,
+    ) -> Category:
+        """Seed a committed category."""
+        category = Category(name=name, kind=kind, parent=parent)
+        self.categories.add(category)
+        self.store.commit()
+        return category
+
+    def add_rule(self, category: Category, pattern: str, **kwargs: Any) -> CategoryRule:
+        """Seed a committed rule."""
+        rule = CategoryRule.create(category_id=category.id, pattern=pattern, **kwargs)
+        self.category_rules.add(rule)
+        self.store.commit()
+        return rule
+
+    def add_transaction(
+        self,
+        account: Account,
+        description: str,
+        amount: str = "-10.00",
+        *,
+        booking_date: date | None = date(2026, 12, 1),
+        counterparty: str | None = None,
+    ) -> Transaction:
+        """Seed a committed transaction."""
+        record = make_record(
+            None,
+            amount,
+            booking_date=booking_date,
+            description=description,
+            counterparty=counterparty,
+        )
+        transaction = Transaction.from_record(
+            account.id, f"hash-{next(self.store._ids)}", record
+        )
+        self.transactions.add(transaction)
+        self.store.commit()
+        return transaction
+
+
+@dataclass
+class FakeClassifier:
+    """Answers from `answers` (description -> (category id, confidence))."""
+
+    answers: dict[str, tuple[int, str]] = field(default_factory=dict)
+    # Raised on the call with this (0-based) index
+    fail_on_call: int | None = None
+    # Extra suggestions appended to each answer (e.g. invalid refs)
+    extra: list[Suggestion] = field(default_factory=list)
+    calls: list[dict[str, Any]] = field(default_factory=list)
+
+    def classify(
+        self,
+        items: Sequence[ClassificationItem],
+        *,
+        categories: Sequence[CategoryOption],
+        examples: Sequence[ClassificationExample] = (),
+    ) -> list[Suggestion]:
+        self.calls.append(
+            {
+                "items": list(items),
+                "categories": list(categories),
+                "examples": list(examples),
+            }
+        )
+        if self.fail_on_call == len(self.calls) - 1:
+            raise ClassifierError("model unavailable")
+        suggestions = [
+            Suggestion(item.ref, answer[0], Decimal(answer[1]))
+            for item in items
+            if (answer := self.answers.get(item.description)) is not None
+        ]
+        return suggestions + self.extra
 
 
 class FakeGatewayError(BankGatewayError):
