@@ -3,7 +3,7 @@ from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from sqlalchemy import Engine, create_engine, inspect
 
-from bank_poc.models import Base
+from bank_poc.infrastructure.persistence.models import Base
 from tests.conftest import alembic_config
 
 

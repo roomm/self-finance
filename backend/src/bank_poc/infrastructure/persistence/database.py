@@ -1,4 +1,3 @@
-from collections.abc import Iterator
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -42,12 +41,8 @@ def get_engine() -> Engine:
 
 @lru_cache
 def get_sessionmaker() -> sessionmaker[Session]:
+    # Models stay loaded after a commit, so they are not reloaded to detect changes
     return sessionmaker(bind=get_engine(), expire_on_commit=False)
-
-
-def get_session() -> Iterator[Session]:
-    with get_sessionmaker()() as session:
-        yield session
 
 
 def check_database() -> bool:

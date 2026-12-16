@@ -55,6 +55,13 @@ Requirements are in `README.md`. Each phase ends with working, tested software.
 6. Warn about consent expiry: `GET /api/bank/status` reports how many days the consent has left.
 7. Import the existing `transactions.json` once, as historical data.
 8. Write tests with a mocked Enable Banking API. Cover pagination, deduplication and expired sessions.
+9. Remove the POC scripts; `python -m bank_poc.cli import-poc` and `python -m bank_poc.cli sync` replace them.
+10. Move to a layered (clean) architecture. Later phases follow the same structure:
+    - `domain/`: pure dataclass entities and business rules.
+    - `application/`: use cases plus ports (repositories, Unit of Work, bank gateway).
+    - `infrastructure/`: SQLAlchemy declarative models, domain ↔ ORM mappers (an identity map per Unit of Work that writes entity changes to the models), repositories, Unit of Work, Enable Banking gateway, scheduler.
+    - `api/`: thin FastAPI routers.
+    - Use cases are unit-tested with in-memory fakes; repositories and the gateway get integration tests.
 
 ## Phase 4 – Categorization (RF3)
 1. **Rules engine.** Match on description or counterparty, using contains, regex or exact match. Rules are evaluated by priority, and they run automatically after every sync.

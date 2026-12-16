@@ -1,14 +1,14 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from bank_poc import db
+from bank_poc.infrastructure.persistence import database
 from bank_poc.main import app
 
 client = TestClient(app)
 
 
 def test_health_ok(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(db, "check_database", lambda: True)
+    monkeypatch.setattr(database, "check_database", lambda: True)
 
     response = client.get("/api/health")
 
@@ -17,7 +17,7 @@ def test_health_ok(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_health_database_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(db, "check_database", lambda: False)
+    monkeypatch.setattr(database, "check_database", lambda: False)
 
     response = client.get("/api/health")
 

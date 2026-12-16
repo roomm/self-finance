@@ -18,7 +18,7 @@ down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-# Portable between PostgreSQL and SQLite (see bank_poc.models)
+# Portable between PostgreSQL and SQLite (see infrastructure/persistence/models.py)
 BIGINT_PK = sa.BigInteger().with_variant(sa.Integer(), "sqlite")
 JSON_DOCUMENT = sa.JSON().with_variant(
     postgresql.JSONB(astext_type=sa.Text()), "postgresql"

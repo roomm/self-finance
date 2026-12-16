@@ -40,6 +40,19 @@ Copy-Item .env.example .env   # y rellena los valores
 uv run --directory backend pre-commit install
 ```
 
+### Arquitectura del backend
+
+Arquitectura por capas en `backend/src/bank_poc/` (las dependencias apuntan hacia dentro):
+
+| Capa | Contenido |
+|---|---|
+| `domain/` | Entidades (dataclasses puras) y reglas de negocio, sin dependencias de frameworks. |
+| `application/` | Casos de uso (`use_cases/`) y puertos (`ports.py`: repositorios, Unit of Work, pasarela bancaria). |
+| `infrastructure/` | Adaptadores: SQLAlchemy (modelos declarativos, mappers dominio ↔ ORM, repositorios, Unit of Work), cliente Enable Banking, scheduler. |
+| `api/` | Routers FastAPI: validan la entrada, llaman a un caso de uso y traducen errores a HTTP. |
+
+Toda la lógica de negocio vive en los casos de uso. Cada uno recibe un Unit of Work (que expone los repositorios y confirma o descarta los cambios) y, si lo necesita, la pasarela bancaria. Las entidades de dominio no conocen la base de datos: los repositorios consultan los modelos ORM (`models.py`) y devuelven entidades, y el `EntityTracker` de cada Unit of Work (`mappers.py`) traslada sus cambios a los modelos antes de cada consulta y al confirmar. Los tests unitarios usan dobles en memoria (`tests/fakes.py`); los de integración, la base de datos real.
+
 ### Entornos y base de datos
 
 | Entorno | Base de datos | Cómo se arranca |
@@ -81,9 +94,9 @@ uv run pytest --postgres   # los mismos tests contra PostgreSQL (necesita Docker
 uv run alembic upgrade head
 uv run alembic revision --autogenerate -m "describe change"
 
-# POC actual (desde backend/; los datos se guardan en backend/data/)
-uv run python -m bank_poc.poc.authorize
-uv run python -m bank_poc.poc.transactions
+# Sincronización bancaria (desde backend/)
+uv run python -m bank_poc.cli import-poc   # importa data/session.json y data/transactions.json del POC
+uv run python -m bank_poc.cli sync         # sincroniza ahora todas las cuentas
 
 # Frontend
 cd frontend
@@ -91,3 +104,12 @@ pnpm install
 pnpm dev
 pnpm lint ; pnpm test ; pnpm build
 ```
+
+### Conexión con el banco
+
+1. Registra la URL de retorno (`ENABLE_BANKING_REDIRECT_URL`, por defecto `http://localhost:8000/api/bank/callback`) en el panel de Enable Banking.
+2. `POST /api/bank/auth` con `{"aspsp_name": "Banco Sabadell"}` devuelve la URL del banco. Al autorizar, el banco vuelve a `/api/bank/callback`, que guarda la sesión y las cuentas, lanza la primera sincronización y redirige al frontend (`FRONTEND_URL/?bank=connected` o `?bank=error&reason=...`).
+3. La sincronización es incremental y sin duplicados. Se ejecuta cada día (`SYNC_CRON`, por defecto a las 07:00 en `APP_TIMEZONE`), al arrancar si la última tiene más de 24 h, o a mano con `POST /api/sync`.
+4. `GET /api/bank/status` indica los días que le quedan al consentimiento y si hay que renovarlo; `GET /api/sync/runs` muestra el historial de sincronizaciones.
+
+Si ya tenías los ficheros del POC (`backend/data/session.json` y `transactions.json`), impórtalos una vez con `uv run python -m bank_poc.cli import-poc` (en Docker: `docker compose exec backend python -m bank_poc.cli import-poc`).

@@ -1,3 +1,4 @@
+import os
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -6,9 +7,17 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import make_url
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
-from bank_poc.db import create_db_engine
+# Never start the background sync scheduler from tests
+os.environ["SCHEDULER_ENABLED"] = "false"
+
+from bank_poc.infrastructure.persistence.database import (  # noqa: E402
+    create_db_engine,
+)
+from bank_poc.infrastructure.persistence.models import Base  # noqa: E402
+
+pytest_plugins = ["tests.fake_bank"]
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 POSTGRES_IMAGE = "postgres:19-alpine"
@@ -77,6 +86,19 @@ def db_session(engine: Engine) -> Iterator[Session]:
         finally:
             session.close()
             trans.rollback()
+
+
+@pytest.fixture
+def session_factory(engine: Engine) -> Iterator[sessionmaker[Session]]:
+    """Real (committing) sessions, for code that opens its own sessions.
+
+    Data is deleted after the test; the seeded categories are kept.
+    """
+    yield sessionmaker(bind=engine, expire_on_commit=False)
+    with engine.begin() as conn:
+        for table in reversed(Base.metadata.sorted_tables):
+            if table.name != "categories":
+                conn.execute(table.delete())
 
 
 @pytest.fixture

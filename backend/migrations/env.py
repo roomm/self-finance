@@ -1,12 +1,14 @@
 from logging.config import fileConfig
 from pathlib import Path
+from typing import Any, Literal
 
 from alembic import context
+from alembic.autogenerate.api import AutogenContext
 from sqlalchemy import create_engine, pool
 from sqlalchemy.engine import make_url
 
 from bank_poc.config import get_settings
-from bank_poc.models import Base
+from bank_poc.infrastructure.persistence.models import Base, UTCDateTime
 
 config = context.config
 
@@ -19,6 +21,16 @@ target_metadata = Base.metadata
 def get_url() -> str:
     # Tests override the URL via config.set_main_option("sqlalchemy.url", ...)
     return config.get_main_option("sqlalchemy.url") or get_settings().database_url
+
+
+def render_item(
+    type_: str, obj: Any, autogen_context: AutogenContext
+) -> str | Literal[False]:
+    # Custom types are rendered as their portable SQL type so migrations stay
+    # independent of application code
+    if type_ == "type" and isinstance(obj, UTCDateTime):
+        return "sa.DateTime(timezone=True)"
+    return False
 
 
 def is_sqlite(url: str) -> bool:
@@ -34,6 +46,7 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         compare_server_default=True,
+        render_item=render_item,
     )
 
     with context.begin_transaction():
@@ -56,6 +69,7 @@ def run_migrations_online() -> None:
             render_as_batch=is_sqlite(url),
             target_metadata=target_metadata,
             compare_server_default=True,
+            render_item=render_item,
         )
 
         with context.begin_transaction():

@@ -13,6 +13,7 @@ services:
       target: dev
     environment:
       DATABASE_URL: sqlite:////app/data/finance.db
+      FRONTEND_URL: http://localhost:5173
       WATCHFILES_FORCE_POLLING: "true"
     depends_on: !reset {}
     volumes:
