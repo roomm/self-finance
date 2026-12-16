@@ -9,6 +9,10 @@ from sqlalchemy.orm import Session, sessionmaker
 from bank_poc.config import get_settings
 
 
+def _unicode_lower(value: str | None) -> str | None:
+    return value.lower() if value is not None else None
+
+
 def create_db_engine(url: str, **kwargs: Any) -> Engine:
     """Create an engine for PostgreSQL or SQLite with consistent behaviour."""
     parsed = make_url(url)
@@ -26,6 +30,8 @@ def create_db_engine(url: str, **kwargs: Any) -> Engine:
         cursor = dbapi_conn.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.close()
+        # SQLite only lowercases ASCII; case-insensitive searches need all of it
+        dbapi_conn.create_function("lower", 1, _unicode_lower, deterministic=True)
 
     @event.listens_for(engine, "begin")
     def _on_begin(conn: Any) -> None:

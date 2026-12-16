@@ -1,4 +1,4 @@
-"""Command line tools: `python -m bank_poc.cli {import-poc,sync,categorize}`."""
+"""Command line tools: `python -m bank_poc.cli {import-poc,sync,categorize,openapi}`."""
 
 import argparse
 import json
@@ -11,7 +11,12 @@ from bank_poc.application.use_cases.import_bank_data import (
     ImportBankSession,
     ImportTransactions,
 )
-from bank_poc.composition import build_categorizer, build_sync, create_classifier
+from bank_poc.composition import (
+    build_categorizer,
+    build_sync,
+    create_classifier,
+    load_effective_settings,
+)
 from bank_poc.config import get_settings
 from bank_poc.infrastructure.enable_banking.client import EnableBankingClient
 from bank_poc.infrastructure.enable_banking.gateway import (
@@ -59,9 +64,9 @@ def import_poc(args: argparse.Namespace) -> None:
 
 
 def sync(_args: argparse.Namespace) -> None:
-    settings = get_settings()
-    gateway = EnableBankingGateway(EnableBankingClient.from_settings(settings))
     uow = SqlAlchemyUnitOfWork(database.get_sessionmaker())
+    settings = load_effective_settings(uow, get_settings())
+    gateway = EnableBankingGateway(EnableBankingClient.from_settings(settings))
     classifier = create_classifier(settings)
     try:
         results = build_sync(uow, gateway, settings, classifier).execute()
@@ -80,11 +85,11 @@ def sync(_args: argparse.Namespace) -> None:
 
 
 def categorize(args: argparse.Namespace) -> None:
-    settings = get_settings()
+    uow = SqlAlchemyUnitOfWork(database.get_sessionmaker())
+    settings = load_effective_settings(uow, get_settings())
     classifier = create_classifier(settings) if args.ai else None
     if args.ai and classifier is None:
         raise SystemExit("AI categorization is not configured (LLM_PROVIDER)")
-    uow = SqlAlchemyUnitOfWork(database.get_sessionmaker())
     try:
         result = build_categorizer(uow, settings, classifier).execute(
             use_ai=args.ai, ai_limit=args.limit
@@ -98,6 +103,13 @@ def categorize(args: argparse.Namespace) -> None:
     if result.ai_error:
         print(f"AI stopped early: {result.ai_error}")
         sys.exit(1)
+
+
+def openapi(args: argparse.Namespace) -> None:
+    from bank_poc.main import openapi_json
+
+    args.output.write_text(openapi_json(), encoding="utf-8", newline="\n")
+    print(f"OpenAPI schema written to {args.output}")
 
 
 def positive_int(value: str) -> int:
@@ -143,6 +155,10 @@ def main(argv: list[str] | None = None) -> None:
         help="Most transactions sent to the AI, newest first (default: 200)",
     )
     categorizer.set_defaults(handler=categorize)
+
+    exporter = commands.add_parser("openapi", help="Write the OpenAPI schema (JSON)")
+    exporter.add_argument("--output", type=Path, required=True)
+    exporter.set_defaults(handler=openapi)
 
     args = parser.parse_args(argv)
     args.handler(args)

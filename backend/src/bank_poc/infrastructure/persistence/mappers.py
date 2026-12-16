@@ -25,14 +25,19 @@ from bank_poc.domain.banking import (
     SyncRun,
     Transaction,
 )
+from bank_poc.domain.budgeting import Budget, Goal
 from bank_poc.domain.categories import Category, CategoryRule, TransactionCategory
+from bank_poc.domain.settings import AISettings
 from bank_poc.infrastructure.persistence.models import (
     AccountModel,
+    AISettingsModel,
     BankAuthRequestModel,
     BankSessionModel,
     Base,
+    BudgetModel,
     CategoryModel,
     CategoryRuleModel,
+    GoalModel,
     SyncRunModel,
     TransactionCategoryModel,
     TransactionModel,
@@ -77,6 +82,9 @@ CATEGORY_RULES = EntityMapping(CategoryRule, CategoryRuleModel)
 TRANSACTION_CATEGORIES = EntityMapping(
     TransactionCategory, TransactionCategoryModel, relations=["rule"]
 )
+BUDGETS = EntityMapping(Budget, BudgetModel)
+GOALS = EntityMapping(Goal, GoalModel)
+AI_SETTINGS = EntityMapping(AISettings, AISettingsModel)
 
 _MAPPINGS: Sequence[EntityMapping[Any, Any]] = (
     BANK_SESSIONS,
@@ -87,6 +95,9 @@ _MAPPINGS: Sequence[EntityMapping[Any, Any]] = (
     CATEGORIES,
     CATEGORY_RULES,
     TRANSACTION_CATEGORIES,
+    BUDGETS,
+    GOALS,
+    AI_SETTINGS,
 )
 _BY_ENTITY: dict[type, EntityMapping[Any, Any]] = {m.entity: m for m in _MAPPINGS}
 _BY_MODEL: dict[type, EntityMapping[Any, Any]] = {m.model: m for m in _MAPPINGS}

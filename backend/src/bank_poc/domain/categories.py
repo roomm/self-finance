@@ -3,16 +3,17 @@
 import dataclasses
 import re
 import unicodedata
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
 
 from bank_poc.domain.banking import Transaction
-from bank_poc.domain.errors import InvalidRuleError
+from bank_poc.domain.errors import InvalidCategoryError, InvalidRuleError
 
 PATTERN_MAX_LENGTH = 500
+CATEGORY_NAME_MAX_LENGTH = 100
 CONFIDENCE_STEP = Decimal("0.001")
 
 
@@ -70,6 +71,52 @@ class Category:
     parent: Category | None = dataclasses.field(default=None, repr=False)
     id: int = dataclasses.field(init=False)
 
+    @classmethod
+    def create(
+        cls,
+        name: str,
+        *,
+        kind: CategoryKind | None = None,
+        parent: Category | None = None,
+    ) -> Category:
+        """Subcategories share the kind of their parent (the default)."""
+        if kind is None:
+            if parent is None:
+                raise InvalidCategoryError("A top-level category needs a kind")
+            kind = parent.kind
+        category = cls(_category_name(name), kind)
+        category.move_to(parent)
+        return category
+
+    def rename(self, name: str) -> None:
+        self.name = _category_name(name)
+
+    def move_to(self, parent: Category | None) -> None:
+        if parent is not None:
+            if parent is self or self in parent.ancestors():
+                raise InvalidCategoryError(
+                    "A category cannot be moved under itself or its subcategories"
+                )
+            if parent.kind != self.kind:
+                raise InvalidCategoryError(
+                    f"A {self.kind} category cannot be under a {parent.kind} one"
+                )
+        self.parent = parent
+
+    def ancestors(self) -> list[Category]:
+        """Parent first, then its parent, up to the top-level category."""
+        found: list[Category] = []
+        node = self.parent
+        while node is not None:
+            found.append(node)
+            node = node.parent
+        return found
+
+    @property
+    def root(self) -> Category:
+        ancestors = self.ancestors()
+        return ancestors[-1] if ancestors else self
+
     @property
     def path(self) -> str:
         """Full name, e.g. "Alimentación > Supermercado"."""
@@ -79,6 +126,91 @@ class Category:
             names.append(node.name)
             node = node.parent
         return " > ".join(reversed(names))
+
+
+def _category_name(name: str) -> str:
+    name = " ".join(name.split())
+    if not name:
+        raise InvalidCategoryError("The category name is empty")
+    if len(name) > CATEGORY_NAME_MAX_LENGTH:
+        raise InvalidCategoryError(
+            f"The category name is longer than {CATEGORY_NAME_MAX_LENGTH} characters"
+        )
+    if ">" in name:
+        # Reserved as the path separator
+        raise InvalidCategoryError("The category name cannot contain '>'")
+    return name
+
+
+class CategoryTree:
+    """All the categories, to navigate parents and subcategories."""
+
+    def __init__(self, categories: Iterable[Category]) -> None:
+        self._by_id = {category.id: category for category in categories}
+        self._children: dict[int, list[Category]] = {}
+        for category in self._by_id.values():
+            if category.parent is not None:
+                self._children.setdefault(category.parent.id, []).append(category)
+
+    def __iter__(self) -> Iterator[Category]:
+        return iter(self._by_id.values())
+
+    def get(self, category_id: int | None) -> Category | None:
+        return self._by_id.get(category_id) if category_id is not None else None
+
+    def children(self, category: Category) -> list[Category]:
+        return list(self._children.get(category.id, []))
+
+    def descendants(self, category: Category) -> list[Category]:
+        """The category and all its subcategories, at any depth."""
+        found = [category]
+        for node in found:
+            found.extend(self._children.get(node.id, []))
+        return found
+
+    def descendant_ids(self, category: Category) -> frozenset[int]:
+        return frozenset(node.id for node in self.descendants(category))
+
+    def change(
+        self,
+        category: Category,
+        *,
+        name: str,
+        kind: CategoryKind,
+        parent: Category | None,
+    ) -> None:
+        """Rename, move and change the kind; subcategories get the new kind too."""
+        name = _category_name(name)
+        subtree = self.descendants(category)
+        if parent is not None:
+            if parent in subtree:
+                raise InvalidCategoryError(
+                    "A category cannot be moved under itself or its subcategories"
+                )
+            if parent.kind != kind:
+                raise InvalidCategoryError(
+                    f"A {kind} category cannot be under a {parent.kind} one"
+                )
+        for node in subtree:
+            node.kind = kind
+        category.name = name
+        category.parent = parent
+
+    def find_sibling(
+        self, name: str, parent: Category | None, *, exclude: Category | None = None
+    ) -> Category | None:
+        """A category named `name` (ignoring case) with the same parent."""
+        wanted = name.casefold()
+        return next(
+            (
+                category
+                for category in self._by_id.values()
+                if category.parent is parent
+                and category is not exclude
+                and category.name.casefold() == wanted
+            ),
+            None,
+        )
 
 
 def leaf_categories(categories: Iterable[Category]) -> list[Category]:
@@ -113,6 +245,36 @@ class CategoryRule:
         rule.validate()
         return rule
 
+    def update(
+        self,
+        *,
+        category_id: int,
+        field: RuleField,
+        match_type: RuleMatchType,
+        pattern: str,
+        priority: int,
+        is_active: bool,
+    ) -> None:
+        changed = dataclasses.replace(
+            self,
+            category_id=category_id,
+            field=field,
+            match_type=match_type,
+            pattern=pattern.strip(),
+            priority=priority,
+            is_active=is_active,
+        )
+        changed.validate()
+        self.category_id = changed.category_id
+        self.field = changed.field
+        self.match_type = changed.match_type
+        self.pattern = changed.pattern
+        self.priority = changed.priority
+        self.is_active = changed.is_active
+
+    def move_to_category(self, category_id: int) -> None:
+        self.category_id = category_id
+
     def validate(self) -> None:
         if not self.pattern.strip():
             raise InvalidRuleError("The rule pattern is empty")
@@ -128,6 +290,10 @@ class CategoryRule:
 
     def matches(self, transaction: Transaction) -> bool:
         return self.matches_text(normalize_text(_field_value(transaction, self.field)))
+
+    def matches_values(self, description: str, counterparty: str | None) -> bool:
+        value = description if self.field == RuleField.DESCRIPTION else counterparty
+        return self.matches_text(normalize_text(value or ""))
 
     def matches_text(self, normalized: str) -> bool:
         """Match against a value already passed through `normalize_text`."""
@@ -235,6 +401,14 @@ class TransactionCategory:
         self.rule = None
         self.confidence = None
         self.confirmed = True
+
+    def move_to_category(self, category_id: int) -> None:
+        """Keep how it was decided (its category is being merged into another)."""
+        self.category_id = category_id
+
+    def forget_rule(self) -> None:
+        """The rule that decided it is deleted; the category is kept."""
+        self.rule = None
 
     def assign_rule(self, rule: CategoryRule) -> None:
         self.category_id = rule.category_id

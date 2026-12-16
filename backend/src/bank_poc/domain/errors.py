@@ -9,8 +9,28 @@ class ConsentRequiredError(DomainError):
     """The bank consent is missing, expired or revoked: re-authorize."""
 
 
-class InvalidRuleError(DomainError):
+class InvalidValueError(DomainError):
+    """An entity cannot be created or changed with the given values."""
+
+
+class InvalidRuleError(InvalidValueError):
     """A categorization rule cannot be created as given."""
+
+
+class InvalidCategoryError(InvalidValueError):
+    pass
+
+
+class InvalidBudgetError(InvalidValueError):
+    pass
+
+
+class InvalidGoalError(InvalidValueError):
+    pass
+
+
+class InvalidSettingsError(InvalidValueError):
+    pass
 
 
 class AuthorizationError(DomainError):

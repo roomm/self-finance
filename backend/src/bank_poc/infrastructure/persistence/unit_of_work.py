@@ -7,10 +7,13 @@ from sqlalchemy.orm import Session
 from bank_poc.infrastructure.persistence.mappers import EntityTracker
 from bank_poc.infrastructure.persistence.repositories import (
     SqlAlchemyAccountRepository,
+    SqlAlchemyAISettingsRepository,
     SqlAlchemyBankAuthRequestRepository,
     SqlAlchemyBankSessionRepository,
+    SqlAlchemyBudgetRepository,
     SqlAlchemyCategoryRepository,
     SqlAlchemyCategoryRuleRepository,
+    SqlAlchemyGoalRepository,
     SqlAlchemySyncRunRepository,
     SqlAlchemyTransactionCategoryRepository,
     SqlAlchemyTransactionRepository,
@@ -34,6 +37,9 @@ class SqlAlchemyUnitOfWork:
     categories: SqlAlchemyCategoryRepository
     category_rules: SqlAlchemyCategoryRuleRepository
     transaction_categories: SqlAlchemyTransactionCategoryRepository
+    budgets: SqlAlchemyBudgetRepository
+    goals: SqlAlchemyGoalRepository
+    ai_settings: SqlAlchemyAISettingsRepository
 
     def __init__(self, session_factory: SessionFactory) -> None:
         self._session_factory = session_factory
@@ -62,6 +68,9 @@ class SqlAlchemyUnitOfWork:
         self.categories = SqlAlchemyCategoryRepository(tracker)
         self.category_rules = SqlAlchemyCategoryRuleRepository(tracker)
         self.transaction_categories = SqlAlchemyTransactionCategoryRepository(tracker)
+        self.budgets = SqlAlchemyBudgetRepository(tracker)
+        self.goals = SqlAlchemyGoalRepository(tracker)
+        self.ai_settings = SqlAlchemyAISettingsRepository(tracker)
         return self
 
     def __exit__(

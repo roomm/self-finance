@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import Engine, create_engine, func, select, text
+from sqlalchemy import Connection, Engine, create_engine, exists, func, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -106,10 +106,25 @@ def session_factory(engine: Engine) -> Iterator[sessionmaker[Session]]:
     yield sessionmaker(bind=engine, expire_on_commit=False)
     with engine.begin() as conn:
         for table in reversed(Base.metadata.sorted_tables):
-            if table.name in seeded:
+            if table.name == "categories":
+                _delete_new_categories(conn, max_ids[table.name])
+            elif table.name in seeded:
                 conn.execute(table.delete().where(table.c.id > max_ids[table.name]))
             else:
                 conn.execute(table.delete())
+
+
+def _delete_new_categories(conn: Connection, max_id: int) -> None:
+    """Subcategories first: the parent foreign key is RESTRICT."""
+    categories = Base.metadata.tables["categories"]
+    children = categories.alias("children")
+    while True:
+        leaves = categories.delete().where(
+            categories.c.id > max_id,
+            ~exists().where(children.c.parent_id == categories.c.id),
+        )
+        if not conn.execute(leaves).rowcount:
+            return
 
 
 @pytest.fixture

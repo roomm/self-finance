@@ -42,6 +42,7 @@ from bank_poc.domain.categories import (
     RuleField,
     RuleMatchType,
 )
+from bank_poc.domain.settings import AIProvider
 
 NAMING_CONVENTION = {
     "ix": "ix_%(column_0_label)s",
@@ -260,13 +261,13 @@ class TransactionCategoryModel(TimestampMixin, Base):
 class BudgetModel(TimestampMixin, Base):
     __tablename__ = "budgets"
     __table_args__ = (
-        UniqueConstraint("category_id", "month"),
-        CheckConstraint("EXTRACT(DAY FROM month) = 1", name="month_first_day").ddl_if(
-            dialect="postgresql"
-        ),
-        CheckConstraint("strftime('%d', month) = '01'", name="month_first_day").ddl_if(
-            dialect="sqlite"
-        ),
+        UniqueConstraint("category_id", "start_month"),
+        CheckConstraint(
+            "EXTRACT(DAY FROM start_month) = 1", name="start_month_first_day"
+        ).ddl_if(dialect="postgresql"),
+        CheckConstraint(
+            "strftime('%d', start_month) = '01'", name="start_month_first_day"
+        ).ddl_if(dialect="sqlite"),
         CheckConstraint("limit_amount > 0", name="limit_positive"),
     )
 
@@ -274,8 +275,9 @@ class BudgetModel(TimestampMixin, Base):
     category_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("categories.id", ondelete="CASCADE")
     )
-    # First day of the month the budget applies to
-    month: Mapped[date]
+    # First day of the first month the limit applies to (until a later budget of
+    # the same category)
+    start_month: Mapped[date]
     limit_amount: Mapped[Decimal] = mapped_column(Money)
 
 
@@ -288,6 +290,30 @@ class GoalModel(TimestampMixin, Base):
     target_amount: Mapped[Decimal] = mapped_column(Money)
     target_date: Mapped[date | None]
     current_amount: Mapped[Decimal] = mapped_column(Money, server_default=text("0"))
+
+
+class AISettingsModel(TimestampMixin, Base):
+    """A single row with the AI settings chosen in the app (NULL = from .env)."""
+
+    __tablename__ = "ai_settings"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="single_row"),
+        CheckConstraint(
+            "confidence_threshold IS NULL OR "
+            "(confidence_threshold >= 0 AND confidence_threshold <= 1)",
+            name="confidence_threshold_range",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(
+        Integer, primary_key=True, autoincrement=False, default=1
+    )
+    llm_provider: Mapped[AIProvider | None] = mapped_column(
+        str_enum(AIProvider, "llm_provider")
+    )
+    openrouter_model: Mapped[str | None] = mapped_column(String(200))
+    llamacpp_model: Mapped[str | None] = mapped_column(String(200))
+    confidence_threshold: Mapped[Decimal | None] = mapped_column(Numeric(4, 3))
 
 
 class SyncRunModel(Base):

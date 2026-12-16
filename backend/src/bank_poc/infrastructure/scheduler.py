@@ -8,7 +8,11 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 
 from bank_poc.application.use_cases.sync_accounts import CheckSyncCatchUp
-from bank_poc.composition import build_sync, create_classifier
+from bank_poc.composition import (
+    build_sync,
+    create_classifier,
+    load_effective_settings,
+)
 from bank_poc.config import Settings
 from bank_poc.infrastructure.enable_banking.client import (
     EnableBankingClient,
@@ -28,6 +32,7 @@ def scheduled_sync(settings: Settings, *, catch_up: bool = False) -> None:
     if catch_up and not CheckSyncCatchUp(uow).execute():
         logger.info("Last sync is recent, skipping catch-up")
         return
+    settings = load_effective_settings(uow, settings)
     try:
         gateway = EnableBankingGateway(EnableBankingClient.from_settings(settings))
     except (EnableBankingError, OSError) as exc:

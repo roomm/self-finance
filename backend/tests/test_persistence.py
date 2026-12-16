@@ -178,7 +178,7 @@ def test_budget_month_must_be_first_day(db_session: Session) -> None:
     db_session.add(
         BudgetModel(
             category_id=get_category(db_session, "Restaurantes").id,
-            month=date(2026, 12, 15),
+            start_month=date(2026, 12, 15),
             limit_amount=Decimal("150"),
         )
     )
@@ -193,7 +193,7 @@ def test_budget_is_unique_per_category_and_month(db_session: Session) -> None:
         [
             BudgetModel(
                 category_id=category_id,
-                month=date(2026, 12, 1),
+                start_month=date(2026, 12, 1),
                 limit_amount=Decimal(amount),
             )
             for amount in ("1", "2")

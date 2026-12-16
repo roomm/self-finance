@@ -13,6 +13,7 @@ from bank_poc.domain.banking import (
     Transaction,
     dedup_hash,
 )
+from bank_poc.domain.categories import CategoryRule, TransactionCategory
 
 
 @dataclass
@@ -115,3 +116,32 @@ def upsert_transactions(
                 uow.transactions.delete(transaction)
                 stats.removed += 1
     return stats
+
+
+def apply_rule(uow: UnitOfWork, rule: CategoryRule) -> int:
+    """Categorize with `rule` the matching transactions it may change.
+
+    Those are uncategorized transactions and unconfirmed AI suggestions; other
+    rules and categories set or confirmed by the user are kept. Returns how
+    many transactions it categorized.
+    """
+    applied = 0
+    for transaction in uow.transactions.list_uncategorized():
+        if rule.matches(transaction):
+            uow.transaction_categories.add(
+                TransactionCategory.by_rule(transaction.id, rule)
+            )
+            applied += 1
+
+    suggestions = uow.transaction_categories.list_unconfirmed_ai()
+    transactions = uow.transactions.get_many([a.transaction_id for a in suggestions])
+    for assignment in suggestions:
+        transaction = transactions.get(assignment.transaction_id)
+        if (
+            transaction is not None
+            and assignment.replaceable_by_rule
+            and rule.matches(transaction)
+        ):
+            assignment.assign_rule(rule)
+            applied += 1
+    return applied

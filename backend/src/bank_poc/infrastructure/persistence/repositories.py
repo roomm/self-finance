@@ -11,6 +11,7 @@ from decimal import Decimal
 from sqlalchemy import ColumnElement, Select, delete, exists, false, func, or_, select
 from sqlalchemy.orm import Session
 
+from bank_poc.application.ports.repositories import TransactionQuery, TransactionText
 from bank_poc.domain.banking import (
     Account,
     BankAuthRequest,
@@ -21,18 +22,25 @@ from bank_poc.domain.banking import (
     Transaction,
     TransactionStatus,
 )
+from bank_poc.domain.budgeting import Budget, Goal
 from bank_poc.domain.categories import (
     Category,
     CategoryRule,
     CategorySource,
     TransactionCategory,
+    strip_accents,
 )
+from bank_poc.domain.reports import LedgerEntry
+from bank_poc.domain.settings import AISettings
 from bank_poc.infrastructure.persistence.mappers import (
     ACCOUNTS,
+    AI_SETTINGS,
     AUTH_REQUESTS,
     BANK_SESSIONS,
+    BUDGETS,
     CATEGORIES,
     CATEGORY_RULES,
+    GOALS,
     SYNC_RUNS,
     TRANSACTION_CATEGORIES,
     TRANSACTIONS,
@@ -40,10 +48,13 @@ from bank_poc.infrastructure.persistence.mappers import (
 )
 from bank_poc.infrastructure.persistence.models import (
     AccountModel,
+    AISettingsModel,
     BankAuthRequestModel,
     BankSessionModel,
+    BudgetModel,
     CategoryModel,
     CategoryRuleModel,
+    GoalModel,
     SyncRunModel,
     TransactionCategoryModel,
     TransactionModel,
@@ -57,6 +68,14 @@ NEWEST_FIRST = (
     TransactionModel.booking_date.desc().nulls_first(),
     TransactionModel.id.desc(),
 )
+
+
+# The day a transaction counts on: booking date, or value date while pending
+TRANSACTION_DAY = func.coalesce(
+    TransactionModel.booking_date, TransactionModel.value_date
+)
+
+RULE_ORDER = (CategoryRuleModel.priority, CategoryRuleModel.id)
 
 
 def _chunks[T](items: Sequence[T]) -> list[Sequence[T]]:
@@ -264,10 +283,109 @@ class SqlAlchemyTransactionRepository(_Repository):
         )
         return {account_id: count for account_id, count in rows}
 
+    def search(
+        self, query: TransactionQuery, *, limit: int | None, offset: int = 0
+    ) -> Sequence[Transaction]:
+        models = self._session.scalars(
+            select(TransactionModel)
+            .where(*_transaction_filters(query))
+            .order_by(*NEWEST_FIRST)
+            .limit(limit)
+            .offset(offset)
+        )
+        return self._tracker.load_all(TRANSACTIONS, models)
+
+    def count(self, query: TransactionQuery) -> int:
+        return (
+            self._session.scalar(
+                select(func.count())
+                .select_from(TransactionModel)
+                .where(*_transaction_filters(query))
+            )
+            or 0
+        )
+
+    def ledger(
+        self, date_from: date, date_to: date, *, account_id: int | None = None
+    ) -> Sequence[LedgerEntry]:
+        query = (
+            select(
+                TRANSACTION_DAY,
+                TransactionModel.amount,
+                TransactionCategoryModel.category_id,
+            )
+            .outerjoin(
+                TransactionCategoryModel,
+                TransactionCategoryModel.transaction_id == TransactionModel.id,
+            )
+            .where(date_from <= TRANSACTION_DAY, date_to >= TRANSACTION_DAY)
+        )
+        if account_id is not None:
+            query = query.where(TransactionModel.account_id == account_id)
+        return [
+            LedgerEntry(day, amount, category_id)
+            for day, amount, category_id in self._session.execute(query)
+        ]
+
+    def list_texts(self) -> Sequence[TransactionText]:
+        rows = self._session.execute(
+            select(
+                TransactionModel.id,
+                TransactionModel.description,
+                TransactionModel.counterparty,
+            ).order_by(*NEWEST_FIRST)
+        )
+        return [TransactionText(*row) for row in rows]
+
+
+def _transaction_filters(query: TransactionQuery) -> list[ColumnElement[bool]]:
+    filters: list[ColumnElement[bool]] = []
+    if query.date_from is not None:
+        filters.append(query.date_from <= TRANSACTION_DAY)
+    if query.date_to is not None:
+        filters.append(query.date_to >= TRANSACTION_DAY)
+    if query.account_id is not None:
+        filters.append(TransactionModel.account_id == query.account_id)
+    categorized = exists().where(
+        TransactionCategoryModel.transaction_id == TransactionModel.id
+    )
+    if query.category_ids is not None:
+        filters.append(
+            categorized.where(
+                TransactionCategoryModel.category_id.in_(sorted(query.category_ids))
+            )
+        )
+    if query.uncategorized:
+        filters.append(~categorized)
+    if query.min_amount is not None:
+        filters.append(TransactionModel.amount >= query.min_amount)
+    if query.max_amount is not None:
+        filters.append(TransactionModel.amount <= query.max_amount)
+    if query.text:
+        needles = dict.fromkeys([query.text, strip_accents(query.text)])
+        filters.append(
+            or_(
+                *(
+                    column.icontains(needle, autoescape=True)
+                    for needle in needles
+                    for column in (
+                        TransactionModel.description,
+                        TransactionModel.counterparty,
+                    )
+                )
+            )
+        )
+    return filters
+
 
 class SqlAlchemyCategoryRepository(_Repository):
     def add(self, category: Category) -> None:
         self._tracker.add(category)
+
+    def delete(self, category: Category) -> None:
+        # Pending changes (e.g. moving its transactions) go first
+        self._tracker.flush()
+        self._tracker.delete(category)
 
     def get(self, category_id: int) -> Category | None:
         model = self._session.get(CategoryModel, category_id)
@@ -284,14 +402,30 @@ class SqlAlchemyCategoryRuleRepository(_Repository):
     def add(self, rule: CategoryRule) -> None:
         self._tracker.add(rule)
 
+    def delete(self, rule: CategoryRule) -> None:
+        self._tracker.flush()
+        self._tracker.delete(rule)
+
+    def get(self, rule_id: int) -> CategoryRule | None:
+        model = self._session.get(CategoryRuleModel, rule_id)
+        return self._tracker.load(CATEGORY_RULES, model) if model else None
+
+    def list_all(self) -> Sequence[CategoryRule]:
+        return self._load(select(CategoryRuleModel))
+
+    def list_by_category(self, category_id: int) -> Sequence[CategoryRule]:
+        return self._load(
+            select(CategoryRuleModel).where(
+                CategoryRuleModel.category_id == category_id
+            )
+        )
+
     def list_active(self) -> Sequence[CategoryRule]:
+        return self._load(select(CategoryRuleModel).where(CategoryRuleModel.is_active))
+
+    def _load(self, query: Select[CategoryRuleModel]) -> Sequence[CategoryRule]:
         return self._tracker.load_all(
-            CATEGORY_RULES,
-            self._session.scalars(
-                select(CategoryRuleModel)
-                .where(CategoryRuleModel.is_active)
-                .order_by(CategoryRuleModel.priority, CategoryRuleModel.id)
-            ),
+            CATEGORY_RULES, self._session.scalars(query.order_by(*RULE_ORDER))
         )
 
 
@@ -313,6 +447,33 @@ class SqlAlchemyTransactionCategoryRepository(_Repository):
     def get(self, transaction_id: int) -> TransactionCategory | None:
         model = self._session.get(TransactionCategoryModel, transaction_id)
         return self._tracker.load(TRANSACTION_CATEGORIES, model) if model else None
+
+    def get_many(
+        self, transaction_ids: Sequence[int]
+    ) -> dict[int, TransactionCategory]:
+        found: dict[int, TransactionCategory] = {}
+        for chunk in _chunks(list(dict.fromkeys(transaction_ids))):
+            for assignment in self._load(
+                select(TransactionCategoryModel).where(
+                    TransactionCategoryModel.transaction_id.in_(chunk)
+                )
+            ):
+                found[assignment.transaction_id] = assignment
+        return found
+
+    def list_by_category(self, category_id: int) -> Sequence[TransactionCategory]:
+        return self._load(
+            select(TransactionCategoryModel).where(
+                TransactionCategoryModel.category_id == category_id
+            )
+        )
+
+    def list_by_rule(self, rule_id: int) -> Sequence[TransactionCategory]:
+        return self._load(
+            select(TransactionCategoryModel).where(
+                TransactionCategoryModel.rule_id == rule_id
+            )
+        )
 
     def list_unconfirmed_ai(self) -> Sequence[TransactionCategory]:
         return self._load(
@@ -394,3 +555,51 @@ class SqlAlchemySyncRunRepository(_Repository):
                 SyncRunModel.status == SyncStatus.SUCCESS
             )
         )
+
+
+class SqlAlchemyBudgetRepository(_Repository):
+    def add(self, budget: Budget) -> None:
+        self._tracker.add(budget)
+
+    def delete(self, budget: Budget) -> None:
+        self._tracker.delete(budget)
+
+    def get(self, budget_id: int) -> Budget | None:
+        model = self._session.get(BudgetModel, budget_id)
+        return self._tracker.load(BUDGETS, model) if model else None
+
+    def list_all(self) -> Sequence[Budget]:
+        return self._tracker.load_all(
+            BUDGETS,
+            self._session.scalars(
+                select(BudgetModel).order_by(
+                    BudgetModel.category_id, BudgetModel.start_month
+                )
+            ),
+        )
+
+
+class SqlAlchemyGoalRepository(_Repository):
+    def add(self, goal: Goal) -> None:
+        self._tracker.add(goal)
+
+    def delete(self, goal: Goal) -> None:
+        self._tracker.delete(goal)
+
+    def get(self, goal_id: int) -> Goal | None:
+        model = self._session.get(GoalModel, goal_id)
+        return self._tracker.load(GOALS, model) if model else None
+
+    def list_all(self) -> Sequence[Goal]:
+        return self._tracker.load_all(
+            GOALS, self._session.scalars(select(GoalModel).order_by(GoalModel.id))
+        )
+
+
+class SqlAlchemyAISettingsRepository(_Repository):
+    def get(self) -> AISettings | None:
+        model = self._session.get(AISettingsModel, 1)
+        return self._tracker.load(AI_SETTINGS, model) if model else None
+
+    def add(self, settings: AISettings) -> None:
+        self._tracker.add(settings)

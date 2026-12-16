@@ -1,6 +1,5 @@
 """Manual review of categories: list AI suggestions, confirm or correct them."""
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -11,6 +10,7 @@ from bank_poc.application.errors import (
     TransactionNotFoundError,
 )
 from bank_poc.application.ports.unit_of_work import UnitOfWork
+from bank_poc.application.services import apply_rule
 from bank_poc.domain.banking import Transaction
 from bank_poc.domain.categories import (
     Category,
@@ -175,7 +175,7 @@ class CorrectCategory:
                     priority=rule.priority,
                 )
                 uow.category_rules.add(new_rule)
-                applied = _apply_new_rule(uow, new_rule)
+                applied = apply_rule(uow, new_rule)
             uow.commit()
             return CorrectionResult(
                 CategoryAssignment.of(assignment, category),
@@ -186,31 +186,6 @@ class CorrectCategory:
 
 def _not_found(transaction_id: int) -> TransactionNotFoundError:
     return TransactionNotFoundError(f"Transaction {transaction_id} not found")
-
-
-def _apply_new_rule(uow: UnitOfWork, rule: CategoryRule) -> int:
-    applied = 0
-    for transaction in uow.transactions.list_uncategorized():
-        if rule.matches(transaction):
-            uow.transaction_categories.add(
-                TransactionCategory.by_rule(transaction.id, rule)
-            )
-            applied += 1
-
-    suggestions: Sequence[TransactionCategory] = (
-        uow.transaction_categories.list_unconfirmed_ai()
-    )
-    transactions = uow.transactions.get_many([a.transaction_id for a in suggestions])
-    for assignment in suggestions:
-        transaction = transactions.get(assignment.transaction_id)
-        if (
-            transaction is not None
-            and assignment.replaceable_by_rule
-            and rule.matches(transaction)
-        ):
-            assignment.assign_rule(rule)
-            applied += 1
-    return applied
 
 
 def _review_item(

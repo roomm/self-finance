@@ -22,6 +22,7 @@ from bank_poc.application.ports.classifier import (
     ClassifierError,
     Suggestion,
 )
+from bank_poc.application.ports.repositories import TransactionQuery, TransactionText
 from bank_poc.domain.banking import (
     Account,
     BankAuthRequest,
@@ -33,13 +34,17 @@ from bank_poc.domain.banking import (
     Transaction,
     TransactionStatus,
 )
+from bank_poc.domain.budgeting import Budget, Goal
 from bank_poc.domain.categories import (
     Category,
     CategoryKind,
     CategoryRule,
     CategorySource,
     TransactionCategory,
+    strip_accents,
 )
+from bank_poc.domain.reports import LedgerEntry
+from bank_poc.domain.settings import AISettings
 
 NOW = datetime(2026, 12, 20, 10, 0, tzinfo=UTC)
 
@@ -230,6 +235,74 @@ class InMemoryTransactionRepository:
             counts[t.account_id] = counts.get(t.account_id, 0) + 1
         return counts
 
+    def _category_ids(self) -> dict[int, int]:
+        return {
+            a.transaction_id: a.category_id
+            for a in self._store.all(TransactionCategory)
+        }
+
+    def _matching(self, query: TransactionQuery) -> list[Transaction]:
+        categories = self._category_ids()
+        found = [t for t in self._all() if _matches(t, categories.get(t.id), query)]
+        return sorted(found, key=_newest_first_key, reverse=True)
+
+    def search(
+        self, query: TransactionQuery, *, limit: int | None, offset: int = 0
+    ) -> Sequence[Transaction]:
+        found = self._matching(query)[offset:]
+        return found if limit is None else found[:limit]
+
+    def count(self, query: TransactionQuery) -> int:
+        return len(self._matching(query))
+
+    def ledger(
+        self, date_from: date, date_to: date, *, account_id: int | None = None
+    ) -> Sequence[LedgerEntry]:
+        categories = self._category_ids()
+        return [
+            LedgerEntry(day, t.amount, categories.get(t.id))
+            for t in self._all()
+            if (day := _transaction_day(t)) is not None
+            and date_from <= day <= date_to
+            and (account_id is None or t.account_id == account_id)
+        ]
+
+    def list_texts(self) -> Sequence[TransactionText]:
+        return [
+            TransactionText(t.id, t.description, t.counterparty)
+            for t in sorted(self._all(), key=_newest_first_key, reverse=True)
+        ]
+
+
+def _transaction_day(transaction: Transaction) -> date | None:
+    return transaction.booking_date or transaction.value_date
+
+
+def _matches(
+    transaction: Transaction, category_id: int | None, query: TransactionQuery
+) -> bool:
+    day = _transaction_day(transaction)
+    if query.date_from is not None and (day is None or day < query.date_from):
+        return False
+    if query.date_to is not None and (day is None or day > query.date_to):
+        return False
+    if query.account_id is not None and transaction.account_id != query.account_id:
+        return False
+    if query.category_ids is not None and category_id not in query.category_ids:
+        return False
+    if query.uncategorized and category_id is not None:
+        return False
+    if query.min_amount is not None and transaction.amount < query.min_amount:
+        return False
+    if query.max_amount is not None and transaction.amount > query.max_amount:
+        return False
+    if query.text:
+        needles = {query.text.casefold(), strip_accents(query.text).casefold()}
+        values = [transaction.description, transaction.counterparty or ""]
+        if not any(n in v.casefold() for n in needles for v in values):
+            return False
+    return True
+
 
 def _newest_first_key(transaction: Transaction) -> tuple[bool, date, int]:
     booking_date = transaction.booking_date
@@ -244,6 +317,17 @@ class InMemoryCategoryRepository:
         if category.parent is not None:
             self._store.add(category.parent)
         self._store.add(category)
+
+    def delete(self, category: Category) -> None:
+        assert not any(c.parent is category for c in self._store.all(Category)), (
+            "category with subcategories"
+        )
+        self._store.delete(category)
+        # ON DELETE CASCADE
+        for kind in (CategoryRule, TransactionCategory, Budget):
+            for obj in list(self._store.all(kind)):
+                if obj.category_id == category.id:
+                    self._store.delete(obj)
 
     def get(self, category_id: int) -> Category | None:
         categories: list[Category] = self._store.all(Category)
@@ -260,11 +344,25 @@ class InMemoryCategoryRuleRepository:
     def add(self, rule: CategoryRule) -> None:
         self._store.add(rule)
 
-    def list_active(self) -> Sequence[CategoryRule]:
+    def delete(self, rule: CategoryRule) -> None:
+        self._store.delete(rule)
+        # ON DELETE SET NULL
+        for assignment in self._store.all(TransactionCategory):
+            if assignment.rule is rule:
+                assignment.rule = None
+
+    def get(self, rule_id: int) -> CategoryRule | None:
+        return next((r for r in self.list_all() if r.id == rule_id), None)
+
+    def list_all(self) -> Sequence[CategoryRule]:
         rules: list[CategoryRule] = self._store.all(CategoryRule)
-        return sorted(
-            (r for r in rules if r.is_active), key=lambda r: (r.priority, r.id)
-        )
+        return sorted(rules, key=lambda r: (r.priority, r.id))
+
+    def list_by_category(self, category_id: int) -> Sequence[CategoryRule]:
+        return [r for r in self.list_all() if r.category_id == category_id]
+
+    def list_active(self) -> Sequence[CategoryRule]:
+        return [r for r in self.list_all() if r.is_active]
 
 
 class InMemoryTransactionCategoryRepository:
@@ -290,6 +388,18 @@ class InMemoryTransactionCategoryRepository:
         return next(
             (a for a in self._all() if a.transaction_id == transaction_id), None
         )
+
+    def get_many(
+        self, transaction_ids: Sequence[int]
+    ) -> dict[int, TransactionCategory]:
+        wanted = set(transaction_ids)
+        return {a.transaction_id: a for a in self._all() if a.transaction_id in wanted}
+
+    def list_by_category(self, category_id: int) -> Sequence[TransactionCategory]:
+        return [a for a in self._all() if a.category_id == category_id]
+
+    def list_by_rule(self, rule_id: int) -> Sequence[TransactionCategory]:
+        return [a for a in self._all() if a.rule is not None and a.rule.id == rule_id]
 
     def list_unconfirmed_ai(self) -> Sequence[TransactionCategory]:
         return [
@@ -352,6 +462,55 @@ class InMemorySyncRunRepository:
         )
 
 
+class InMemoryBudgetRepository:
+    def __init__(self, store: Store) -> None:
+        self._store = store
+
+    def add(self, budget: Budget) -> None:
+        self._store.add(budget)
+
+    def delete(self, budget: Budget) -> None:
+        self._store.delete(budget)
+
+    def get(self, budget_id: int) -> Budget | None:
+        return next((b for b in self.list_all() if b.id == budget_id), None)
+
+    def list_all(self) -> Sequence[Budget]:
+        budgets: list[Budget] = self._store.all(Budget)
+        return sorted(budgets, key=lambda b: (b.category_id, b.start_month))
+
+
+class InMemoryGoalRepository:
+    def __init__(self, store: Store) -> None:
+        self._store = store
+
+    def add(self, goal: Goal) -> None:
+        self._store.add(goal)
+
+    def delete(self, goal: Goal) -> None:
+        self._store.delete(goal)
+
+    def get(self, goal_id: int) -> Goal | None:
+        return next((g for g in self.list_all() if g.id == goal_id), None)
+
+    def list_all(self) -> Sequence[Goal]:
+        goals: list[Goal] = self._store.all(Goal)
+        return sorted(goals, key=lambda g: g.id)
+
+
+class InMemoryAISettingsRepository:
+    def __init__(self, store: Store) -> None:
+        self._store = store
+
+    def get(self) -> AISettings | None:
+        found: list[AISettings] = self._store.all(AISettings)
+        return found[0] if found else None
+
+    def add(self, settings: AISettings) -> None:
+        assert self.get() in (None, settings), "only one row of AI settings"
+        self._store.add(settings)
+
+
 class InMemoryUnitOfWork:
     def __init__(self) -> None:
         self.store = Store()
@@ -365,6 +524,9 @@ class InMemoryUnitOfWork:
         self._categories = InMemoryCategoryRepository(self.store)
         self._category_rules = InMemoryCategoryRuleRepository(self.store)
         self._transaction_categories = InMemoryTransactionCategoryRepository(self.store)
+        self._budgets = InMemoryBudgetRepository(self.store)
+        self._goals = InMemoryGoalRepository(self.store)
+        self._ai_settings = InMemoryAISettingsRepository(self.store)
 
     @property
     def bank_sessions(self) -> InMemoryBankSessionRepository:
@@ -397,6 +559,18 @@ class InMemoryUnitOfWork:
     @property
     def transaction_categories(self) -> InMemoryTransactionCategoryRepository:
         return self._transaction_categories
+
+    @property
+    def budgets(self) -> InMemoryBudgetRepository:
+        return self._budgets
+
+    @property
+    def goals(self) -> InMemoryGoalRepository:
+        return self._goals
+
+    @property
+    def ai_settings(self) -> InMemoryAISettingsRepository:
+        return self._ai_settings
 
     def __enter__(self) -> Self:
         assert not self.active, "unit of work already active"

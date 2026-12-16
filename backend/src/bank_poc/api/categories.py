@@ -9,19 +9,26 @@ from pydantic import BaseModel, Field
 from bank_poc.api.deps import (
     ConfirmCategoryDep,
     CorrectCategoryDep,
+    CreateCategoryDep,
+    DeleteCategoryDep,
+    GetCategoryDep,
     ListCategoriesDep,
     ListReviewQueueDep,
+    UpdateCategoryDep,
 )
+from bank_poc.api.schemas import CategoryOut, category_out
 from bank_poc.application.errors import (
     CategoryNotFoundError,
     NotCategorizedError,
     TransactionNotFoundError,
 )
+from bank_poc.application.use_cases.manage_categories import CategoryChanges
 from bank_poc.application.use_cases.review_categories import (
     CategoryAssignment,
     NewRule,
 )
 from bank_poc.domain.categories import (
+    CATEGORY_NAME_MAX_LENGTH,
     PATTERN_MAX_LENGTH,
     CategoryKind,
     CategorySource,
@@ -33,12 +40,18 @@ from bank_poc.domain.errors import InvalidRuleError
 router = APIRouter(prefix="/api", tags=["categories"])
 
 
-class CategoryOut(BaseModel):
-    id: int
-    name: str
-    path: str
-    kind: CategoryKind
-    parent_id: int | None
+class CategoryIn(BaseModel):
+    name: str = Field(min_length=1, max_length=CATEGORY_NAME_MAX_LENGTH)
+    # None for a top-level category
+    parent_id: int | None = None
+    # Required for a top-level category; a subcategory takes its parent's
+    kind: CategoryKind | None = None
+
+
+class DeletedCategoryOut(BaseModel):
+    # Transactions and rules moved to the `reassign_to` category
+    moved_transactions: int
+    moved_rules: int
 
 
 class ReviewItemOut(BaseModel):
@@ -94,18 +107,47 @@ def _transaction_not_found(exc: TransactionNotFoundError) -> HTTPException:
     return HTTPException(status.HTTP_404_NOT_FOUND, str(exc))
 
 
+def _changes(body: CategoryIn) -> CategoryChanges:
+    return CategoryChanges(name=body.name, parent_id=body.parent_id, kind=body.kind)
+
+
 @router.get("/categories")
 def list_categories(list_all: ListCategoriesDep) -> list[CategoryOut]:
-    return [
-        CategoryOut(
-            id=category.id,
-            name=category.name,
-            path=category.path,
-            kind=category.kind,
-            parent_id=category.parent.id if category.parent is not None else None,
-        )
-        for category in list_all.execute()
-    ]
+    return [category_out(category) for category in list_all.execute()]
+
+
+@router.get("/categories/{category_id}")
+def get_category(category_id: int, get: GetCategoryDep) -> CategoryOut:
+    return category_out(get.execute(category_id))
+
+
+@router.post("/categories", status_code=status.HTTP_201_CREATED)
+def create_category(body: CategoryIn, create: CreateCategoryDep) -> CategoryOut:
+    return category_out(create.execute(_changes(body)))
+
+
+@router.put("/categories/{category_id}")
+def update_category(
+    category_id: int, body: CategoryIn, update: UpdateCategoryDep
+) -> CategoryOut:
+    """Rename or move a category; a new kind applies to its subcategories."""
+    return category_out(update.execute(category_id, _changes(body)))
+
+
+@router.delete("/categories/{category_id}")
+def delete_category(
+    category_id: int,
+    delete: DeleteCategoryDep,
+    reassign_to: int | None = Query(
+        None, description="Category to move its transactions and rules to"
+    ),
+) -> DeletedCategoryOut:
+    """Delete a category without subcategories; its budgets are deleted too."""
+    result = delete.execute(category_id, reassign_to=reassign_to)
+    return DeletedCategoryOut(
+        moved_transactions=result.moved_transactions,
+        moved_rules=result.moved_rules,
+    )
 
 
 @router.get("/review")

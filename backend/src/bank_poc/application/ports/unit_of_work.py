@@ -5,10 +5,13 @@ from typing import Protocol, Self
 
 from bank_poc.application.ports.repositories import (
     AccountRepository,
+    AISettingsRepository,
     BankAuthRequestRepository,
     BankSessionRepository,
+    BudgetRepository,
     CategoryRepository,
     CategoryRuleRepository,
+    GoalRepository,
     SyncRunRepository,
     TransactionCategoryRepository,
     TransactionRepository,
@@ -46,6 +49,15 @@ class UnitOfWork(Protocol):
 
     @property
     def transaction_categories(self) -> TransactionCategoryRepository: ...
+
+    @property
+    def budgets(self) -> BudgetRepository: ...
+
+    @property
+    def goals(self) -> GoalRepository: ...
+
+    @property
+    def ai_settings(self) -> AISettingsRepository: ...
 
     def __enter__(self) -> Self: ...
 

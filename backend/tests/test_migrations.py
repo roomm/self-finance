@@ -1,9 +1,17 @@
+from datetime import date
+from decimal import Decimal
+
+import sqlalchemy as sa
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from sqlalchemy import Engine, create_engine, func, inspect, select
 
-from bank_poc.infrastructure.persistence.models import Base, CategoryRuleModel
+from bank_poc.infrastructure.persistence.models import (
+    Base,
+    CategoryModel,
+    CategoryRuleModel,
+)
 from tests.conftest import alembic_config
 
 
@@ -53,3 +61,63 @@ def test_default_rules_are_seeded_and_removed(empty_database_url: str) -> None:
         assert rule_count() >= 100
     finally:
         engine.dispose()
+
+
+def _budgets(month_column: str) -> sa.TableClause:
+    return sa.table(
+        "budgets",
+        sa.column("id", sa.Integer),
+        sa.column("category_id", sa.Integer),
+        sa.column(month_column, sa.Date),
+        sa.column("limit_amount", sa.Numeric(14, 2)),
+    )
+
+
+def test_budgets_keep_their_rows_when_renaming_the_month(
+    empty_database_url: str,
+) -> None:
+    cfg = alembic_config(empty_database_url)
+    engine = create_engine(empty_database_url)
+
+    def add_budget(month_column: str, month: date, limit: int) -> None:
+        with engine.begin() as conn:
+            category_id = conn.scalar(select(func.min(CategoryModel.id)))
+            conn.execute(
+                sa.insert(_budgets(month_column)).values(
+                    {
+                        "category_id": category_id,
+                        month_column: month,
+                        "limit_amount": limit,
+                    }
+                )
+            )
+
+    def budgets(month_column: str) -> list[tuple[int, date, Decimal]]:
+        table = _budgets(month_column)
+        with engine.connect() as conn:
+            rows = conn.execute(
+                select(
+                    table.c.id, table.c[month_column], table.c.limit_amount
+                ).order_by(table.c.id)
+            )
+            return [tuple(row) for row in rows]
+
+    try:
+        # Before the rename
+        command.upgrade(cfg, "91550567d457")
+        add_budget("month", date(2026, 3, 1), 250)
+
+        command.upgrade(cfg, "head")
+        upgraded = budgets("start_month")
+        # The id sequence continues after the copied rows
+        add_budget("start_month", date(2026, 4, 1), 300)
+        command.downgrade(cfg, "91550567d457")
+        downgraded = budgets("month")
+    finally:
+        engine.dispose()
+
+    assert upgraded == [(1, date(2026, 3, 1), Decimal(250))]
+    assert downgraded == [
+        (1, date(2026, 3, 1), Decimal(250)),
+        (2, date(2026, 4, 1), Decimal(300)),
+    ]

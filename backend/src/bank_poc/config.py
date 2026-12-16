@@ -1,10 +1,12 @@
 from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from bank_poc.domain.settings import AIProvider
 
 
 class Settings(BaseSettings):
@@ -32,7 +34,7 @@ class Settings(BaseSettings):
     consent_warning_days: int = 14
 
     # AI categorization ("none" = rules and manual review only)
-    llm_provider: Literal["none", "openrouter", "llamacpp"] = "none"
+    llm_provider: AIProvider = AIProvider.NONE
     # Suggestions below this confidence are queued for manual review
     ai_confidence_threshold: Annotated[Decimal, Field(ge=0, le=1)] = Decimal("0.8")
     # Transactions per request to the model
