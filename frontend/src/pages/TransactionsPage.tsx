@@ -213,6 +213,7 @@ function Filters({
             {accounts.map((account) => (
               <SelectItem key={account.id} value={String(account.id)}>
                 {accountLabel(account)}
+                {account.ignored && ' (fuera del panel)'}
               </SelectItem>
             ))}
           </SelectContent>

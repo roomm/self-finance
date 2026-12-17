@@ -135,6 +135,7 @@ pnpm exec prettier --check .
 2. `POST /api/bank/auth` con `{"aspsp_name": "Banco Sabadell"}` devuelve la URL del banco. Al autorizar, el banco vuelve a `/api/bank/callback`, que guarda la sesión y las cuentas, lanza la primera sincronización y redirige al frontend (`FRONTEND_URL/?bank=connected` o `?bank=error&reason=...`).
 3. La sincronización es incremental y sin duplicados. Se ejecuta cada día (`SYNC_CRON`, por defecto a las 07:00 en `APP_TIMEZONE`), al arrancar si la última tiene más de 24 h, o a mano con `POST /api/sync`.
 4. `GET /api/bank/status` indica los días que le quedan al consentimiento y si hay que renovarlo; `GET /api/sync/runs` muestra el historial de sincronizaciones.
+5. `PUT /api/bank/accounts/{id}` con `{"ignored": true}` deja una cuenta fuera del panel y de los presupuestos (también desde Ajustes). Se sigue sincronizando y aparece en Movimientos; si se filtra por ella (`account_id`), sí cuenta.
 
 Si ya tenías los ficheros del POC (`backend/data/session.json` y `transactions.json`), impórtalos una vez con `uv run python -m bank_poc.cli import-poc` (en Docker: `docker compose exec backend python -m bank_poc.cli import-poc`).
 
@@ -175,7 +176,7 @@ La documentación interactiva está en `http://localhost:8000/docs`. Las cantida
 | `POST /api/rules` | Crea una regla (`{"category_id": 12, "pattern": "BAR PACO", "field": "description", "match_type": "contains", "priority": 100}`) y la aplica a los movimientos sin categoría y a las sugerencias de la IA sin confirmar (también al editarla, si está activa). |
 | `POST /api/rules/preview` | Prueba un patrón sin guardarlo: cuántos movimientos coinciden, a cuántos se aplicaría y una muestra de los más recientes. |
 
-**Panel** (los abonos son ingresos y los cargos gastos, sea cual sea su categoría; las categorías solo desglosan los totales)
+**Panel** (los abonos son ingresos y los cargos gastos, sea cual sea su categoría; las categorías solo desglosan los totales; las cuentas ignoradas no cuentan)
 
 | Endpoint | Uso |
 |---|---|
@@ -225,7 +226,7 @@ React + TypeScript (Vite), [shadcn/ui](https://ui.shadcn.com/) con Tailwind, Tan
 | Presupuestos | `/budgets` | Límites mensuales por categoría con su progreso. |
 | Objetivos | `/goals` | Objetivos de ahorro, aportaciones y aportación mensual necesaria. |
 | Reglas | `/rules` | Reglas (con vista previa de coincidencias) y árbol de categorías. |
-| Ajustes | `/settings` | Conexión con el banco y consentimiento, sincronización manual con su historial y ajustes de IA. |
+| Ajustes | `/settings` | Conexión con el banco y consentimiento, cuentas que cuentan en el panel, sincronización manual con su historial y ajustes de IA. |
 
 Las páginas se cargan bajo demanda (rutas `lazy`), y React va en un chunk aparte. En desarrollo, Vite redirige `/api` al backend (`VITE_API_PROXY_TARGET`, `http://localhost:8000` por defecto); en producción lo hace nginx, que además sirve `index.html` para cualquier ruta de la SPA.
 

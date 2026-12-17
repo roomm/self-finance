@@ -45,6 +45,7 @@ from bank_poc.application.use_cases.goals import (
     ListGoals,
     UpdateGoal,
 )
+from bank_poc.application.use_cases.manage_accounts import AccountInput, UpdateAccount
 from bank_poc.application.use_cases.manage_categories import (
     CategoryChanges,
     CreateCategory,
@@ -670,6 +671,29 @@ def test_monthly_balances(uow: InMemoryUnitOfWork, account: Account) -> None:
         (2, Decimal("1400.00"), [Decimal("1400.00"), None]),
         (3, Decimal("1420.00"), [Decimal("1400.00"), Decimal("20.00")]),
     ]
+
+
+def test_ignored_accounts_are_left_out_of_the_reports(
+    uow: InMemoryUnitOfWork,
+    ledger: dict[str, Transaction],
+    account: Account,
+    categories: dict[str, Category],
+) -> None:
+    CreateBudget(uow).execute(budget_input(categories["food"]))
+    UpdateAccount(uow).execute(account.id, AccountInput(ignored=True))
+    march = date(2026, 3, 1)
+
+    summary = GetMonthlySummary(uow, today=today).execute(first=march)
+    by_account = GetMonthlySummary(uow, today=today).execute(
+        first=march, account_id=account.id
+    )
+    balances = GetMonthlyBalances(uow, today=today).execute(first=march)
+    budgets = GetBudgetStatus(uow, today=today).execute()
+
+    assert summary[0].expenses == Decimal("0.00")
+    assert by_account[0].expenses == Decimal("548.70")
+    assert balances[0].accounts == []
+    assert budgets.items[0].progress.spent == Decimal("0.00")
 
 
 def test_category_totals_default_to_the_current_month(

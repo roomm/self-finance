@@ -141,6 +141,9 @@ class InMemoryAccountRepository:
             self._store.add(account.bank_session)
         self._store.add(account)
 
+    def get(self, account_id: int) -> Account | None:
+        return next((a for a in self._all() if a.id == account_id), None)
+
     def get_by_uid(self, uid: str) -> Account | None:
         return next((a for a in self._all() if a.uid == uid), None)
 
@@ -256,23 +259,33 @@ class InMemoryTransactionRepository:
     def count(self, query: TransactionQuery) -> int:
         return len(self._matching(query))
 
+    def _ignored_account_ids(self) -> set[int]:
+        return {a.id for a in self._store.all(Account) if a.ignored}
+
     def ledger(
         self, date_from: date, date_to: date, *, account_id: int | None = None
     ) -> Sequence[LedgerEntry]:
         categories = self._category_ids()
+        ignored = self._ignored_account_ids()
         return [
             LedgerEntry(day, t.amount, categories.get(t.id))
             for t in self._all()
             if (day := _transaction_day(t)) is not None
             and date_from <= day <= date_to
-            and (account_id is None or t.account_id == account_id)
+            and (
+                t.account_id == account_id
+                if account_id is not None
+                else t.account_id not in ignored
+            )
         ]
 
     def balance_history(self, date_to: date) -> Sequence[BalanceEntry]:
+        ignored = self._ignored_account_ids()
         booked = [
             t
             for t in self._all()
             if t.status == TransactionStatus.BOOKED
+            and t.account_id not in ignored
             and (day := _transaction_day(t)) is not None
             and day <= date_to
         ]

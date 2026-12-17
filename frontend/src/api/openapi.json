@@ -193,6 +193,59 @@
         }
       }
     },
+    "/api/bank/accounts/{account_id}": {
+      "put": {
+        "tags": [
+          "bank"
+        ],
+        "summary": "Update Account",
+        "description": "Ignored accounts are still synced and listed in the transactions, but\nleft out of the dashboard and the budgets.",
+        "operationId": "update_account",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Account Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/sync": {
       "post": {
         "tags": [
@@ -2425,6 +2478,53 @@
         ],
         "title": "AccountBalanceOut"
       },
+      "AccountOut": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "iban": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iban"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "ignored": {
+            "type": "boolean",
+            "title": "Ignored"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "iban",
+          "currency",
+          "ignored"
+        ],
+        "title": "AccountOut"
+      },
       "AccountStatus": {
         "properties": {
           "id": {
@@ -2456,6 +2556,10 @@
           "currency": {
             "type": "string",
             "title": "Currency"
+          },
+          "ignored": {
+            "type": "boolean",
+            "title": "Ignored"
           },
           "transaction_count": {
             "type": "integer",
@@ -2501,12 +2605,26 @@
           "name",
           "iban",
           "currency",
+          "ignored",
           "transaction_count",
           "last_sync_at",
           "last_sync_status",
           "last_sync_error"
         ],
         "title": "AccountStatus"
+      },
+      "AccountUpdate": {
+        "properties": {
+          "ignored": {
+            "type": "boolean",
+            "title": "Ignored"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ignored"
+        ],
+        "title": "AccountUpdate"
       },
       "AspspOut": {
         "properties": {

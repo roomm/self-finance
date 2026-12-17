@@ -84,6 +84,11 @@ CHRONOLOGICAL = (
     TransactionModel.id.desc(),
 )
 
+# The transaction belongs to an account that is not ignored
+IN_TRACKED_ACCOUNT = TransactionModel.account_id.in_(
+    select(AccountModel.id).where(AccountModel.ignored == false())
+)
+
 RULE_ORDER = (CategoryRuleModel.priority, CategoryRuleModel.id)
 
 
@@ -145,6 +150,10 @@ class SqlAlchemyBankAuthRequestRepository(_Repository):
 class SqlAlchemyAccountRepository(_Repository):
     def add(self, account: Account) -> None:
         self._tracker.add(account)
+
+    def get(self, account_id: int) -> Account | None:
+        model = self._session.get(AccountModel, account_id)
+        return self._tracker.load(ACCOUNTS, model) if model else None
 
     def get_by_uid(self, uid: str) -> Account | None:
         return self._one(select(AccountModel).where(AccountModel.uid == uid))
@@ -331,6 +340,8 @@ class SqlAlchemyTransactionRepository(_Repository):
         )
         if account_id is not None:
             query = query.where(TransactionModel.account_id == account_id)
+        else:
+            query = query.where(IN_TRACKED_ACCOUNT)
         return [
             LedgerEntry(day, amount, category_id)
             for day, amount, category_id in self._session.execute(query)
@@ -347,6 +358,7 @@ class SqlAlchemyTransactionRepository(_Repository):
             .where(
                 TransactionModel.status == TransactionStatus.BOOKED,
                 date_to >= TRANSACTION_DAY,
+                IN_TRACKED_ACCOUNT,
             )
             .order_by(*CHRONOLOGICAL)
         )

@@ -67,6 +67,8 @@ class BankAuthRequestRepository(Protocol):
 class AccountRepository(Protocol):
     def add(self, account: Account) -> None: ...
 
+    def get(self, account_id: int) -> Account | None: ...
+
     def get_by_uid(self, uid: str) -> Account | None: ...
 
     def get_by_identification_hash(
@@ -124,11 +126,15 @@ class TransactionRepository(Protocol):
     def ledger(
         self, date_from: date, date_to: date, *, account_id: int | None = None
     ) -> Sequence[LedgerEntry]:
-        """Dated amounts and categories between two days (inclusive)."""
+        """Dated amounts and categories between two days (inclusive).
+
+        Ignored accounts are left out unless asked for by `account_id`.
+        """
         ...
 
     def balance_history(self, date_to: date) -> Sequence[BalanceEntry]:
-        """Booked transactions up to a day (inclusive), in chronological order."""
+        """Booked transactions up to a day (inclusive), in chronological order,
+        of the accounts not ignored."""
         ...
 
     def list_texts(self) -> Sequence[TransactionText]:

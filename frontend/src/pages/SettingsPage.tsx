@@ -26,6 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
 import {
   Table,
   TableBody,
@@ -34,7 +35,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { formatDateTime } from '@/lib/format'
+import { accountLabel, formatDateTime } from '@/lib/format'
 import { redirectTo } from '@/lib/navigation'
 
 const DEFAULT_BANK = 'Banco Sabadell'
@@ -134,6 +135,51 @@ function useSyncRuns() {
   return { runs, sync, running }
 }
 
+type AccountStatus = Schemas['AccountStatus']
+
+function AccountRow({ account }: { account: AccountStatus }) {
+  const { $api } = useApi()
+  const update = $api.useMutation('put', '/api/bank/accounts/{account_id}', {
+    onSuccess: (saved) =>
+      toast.success(
+        saved.ignored
+          ? 'Cuenta ignorada en el panel y los presupuestos'
+          : 'Cuenta incluida en el panel y los presupuestos',
+      ),
+  })
+  return (
+    <TableRow className={account.ignored ? 'opacity-60' : undefined}>
+      <TableCell>
+        <div>{account.name ?? `Cuenta ${account.id}`}</div>
+        <div className="text-xs text-muted-foreground">{account.iban}</div>
+      </TableCell>
+      <TableCell className="text-right tabular-nums">
+        {account.transaction_count}
+      </TableCell>
+      <TableCell>{formatDateTime(account.last_sync_at)}</TableCell>
+      <TableCell className="whitespace-normal">
+        <SyncBadge status={account.last_sync_status} />
+        {account.last_sync_error && (
+          <p className="mt-1 text-xs text-expense">{account.last_sync_error}</p>
+        )}
+      </TableCell>
+      <TableCell>
+        <Switch
+          checked={!account.ignored}
+          disabled={update.isPending}
+          aria-label={`Incluir ${accountLabel(account)} en el panel`}
+          onCheckedChange={(checked) =>
+            update.mutate({
+              params: { path: { account_id: account.id } },
+              body: { ignored: !checked },
+            })
+          }
+        />
+      </TableCell>
+    </TableRow>
+  )
+}
+
 function BankCard() {
   const { $api } = useApi()
   const status = $api.useQuery('get', '/api/bank/status')
@@ -183,42 +229,29 @@ function BankCard() {
           <LoadingRows rows={2} />
         ) : (
           data.accounts.length > 0 && (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Cuenta</TableHead>
-                  <TableHead className="text-right">Movimientos</TableHead>
-                  <TableHead>Última sincronización</TableHead>
-                  <TableHead>Estado</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {data.accounts.map((account) => (
-                  <TableRow key={account.id}>
-                    <TableCell>
-                      <div>{account.name ?? `Cuenta ${account.id}`}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {account.iban}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {account.transaction_count}
-                    </TableCell>
-                    <TableCell>
-                      {formatDateTime(account.last_sync_at)}
-                    </TableCell>
-                    <TableCell className="whitespace-normal">
-                      <SyncBadge status={account.last_sync_status} />
-                      {account.last_sync_error && (
-                        <p className="mt-1 text-xs text-expense">
-                          {account.last_sync_error}
-                        </p>
-                      )}
-                    </TableCell>
+            <div>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Cuenta</TableHead>
+                    <TableHead className="text-right">Movimientos</TableHead>
+                    <TableHead>Última sincronización</TableHead>
+                    <TableHead>Estado</TableHead>
+                    <TableHead>En el panel</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {data.accounts.map((account) => (
+                    <AccountRow key={account.id} account={account} />
+                  ))}
+                </TableBody>
+              </Table>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Las cuentas fuera del panel se siguen sincronizando y aparecen
+                en Movimientos, pero no cuentan en el panel ni en los
+                presupuestos.
+              </p>
+            </div>
           )
         )}
         {runs.data && runs.data.length > 0 && (

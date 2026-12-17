@@ -41,6 +41,7 @@ from bank_poc.application.use_cases.goals import (
 )
 from bank_poc.application.use_cases.list_banks import ListBanks
 from bank_poc.application.use_cases.list_sync_runs import ListSyncRuns
+from bank_poc.application.use_cases.manage_accounts import UpdateAccount
 from bank_poc.application.use_cases.manage_categories import (
     CreateCategory,
     DeleteCategory,
@@ -180,6 +181,10 @@ def sync_accounts(
 
 def get_bank_status(uow: UowDep, settings: SettingsDep) -> GetBankStatus:
     return GetBankStatus(uow, consent_warning_days=settings.consent_warning_days)
+
+
+def update_account(uow: UowDep) -> UpdateAccount:
+    return UpdateAccount(uow)
 
 
 def list_sync_runs(uow: UowDep) -> ListSyncRuns:
@@ -331,6 +336,7 @@ CompleteBankAuthorizationDep = Annotated[
 ]
 SyncAccountsDep = Annotated[SyncAccounts, Depends(sync_accounts)]
 GetBankStatusDep = Annotated[GetBankStatus, Depends(get_bank_status)]
+UpdateAccountDep = Annotated[UpdateAccount, Depends(update_account)]
 ListSyncRunsDep = Annotated[ListSyncRuns, Depends(list_sync_runs)]
 ListCategoriesDep = Annotated[ListCategories, Depends(list_categories)]
 ListReviewQueueDep = Annotated[ListReviewQueue, Depends(list_review_queue)]

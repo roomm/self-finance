@@ -72,6 +72,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/bank/accounts/{account_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Account
+         * @description Ignored accounts are still synced and listed in the transactions, but
+         *     left out of the dashboard and the budgets.
+         */
+        put: operations["update_account"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sync": {
         parameters: {
             query?: never;
@@ -604,6 +625,19 @@ export interface components {
             /** Balance */
             balance: string | null;
         };
+        /** AccountOut */
+        AccountOut: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string | null;
+            /** Iban */
+            iban: string | null;
+            /** Currency */
+            currency: string;
+            /** Ignored */
+            ignored: boolean;
+        };
         /** AccountStatus */
         AccountStatus: {
             /** Id */
@@ -614,6 +648,8 @@ export interface components {
             iban: string | null;
             /** Currency */
             currency: string;
+            /** Ignored */
+            ignored: boolean;
             /** Transaction Count */
             transaction_count: number;
             /** Last Sync At */
@@ -621,6 +657,11 @@ export interface components {
             last_sync_status: components["schemas"]["SyncStatus"] | null;
             /** Last Sync Error */
             last_sync_error: string | null;
+        };
+        /** AccountUpdate */
+        AccountUpdate: {
+            /** Ignored */
+            ignored: boolean;
         };
         /** AspspOut */
         AspspOut: {
@@ -1252,6 +1293,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BankStatus"];
+                };
+            };
+        };
+    };
+    update_account: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

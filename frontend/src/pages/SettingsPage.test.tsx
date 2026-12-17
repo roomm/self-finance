@@ -51,6 +51,30 @@ describe('SettingsPage', () => {
     expect(screen.getAllByText('Correcta')).toHaveLength(2)
   })
 
+  it('takes an account out of the dashboard', async () => {
+    const { api, user } = renderApp('/settings', {
+      ...handlers,
+      'PUT /api/bank/accounts/{account_id}': {
+        id: 1,
+        name: 'Cuenta Online',
+        iban: 'ES7600810000000000000001',
+        currency: 'EUR',
+        ignored: true,
+      },
+    })
+    const toggle = await screen.findByRole('switch', {
+      name: 'Incluir Cuenta ···0001 en el panel',
+    })
+    expect(toggle).toBeChecked()
+    await user.click(toggle)
+    expect(
+      await screen.findByText('Cuenta ignorada en el panel y los presupuestos'),
+    ).toBeInTheDocument()
+    const [call] = api.callsTo('PUT /api/bank/accounts/{account_id}')
+    expect(call.path).toBe('/api/bank/accounts/1')
+    expect(call.body).toEqual({ ignored: true })
+  })
+
   it('sends the user to the bank to authorize', async () => {
     const { api, user } = renderApp('/settings', {
       ...handlers,

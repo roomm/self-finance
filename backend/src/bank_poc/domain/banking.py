@@ -181,6 +181,8 @@ class Account:
     name: str | None = None
     product: str | None = None
     cash_account_type: str | None = None
+    # Still synced and listed, but left out of the dashboard and the budgets
+    ignored: bool = False
     id: int = field(init=False)
 
     def reconnect(

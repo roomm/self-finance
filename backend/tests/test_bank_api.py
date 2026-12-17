@@ -238,6 +238,28 @@ def test_status_with_expired_consent(
     assert data["reauthorization_required"] is True
 
 
+def test_ignore_account(
+    api: TestClient, session_factory: sessionmaker[Session]
+) -> None:
+    store_active_session(session_factory)
+    [account] = api.get("/api/bank/status").json()["accounts"]
+    assert account["ignored"] is False
+
+    response = api.put(f"/api/bank/accounts/{account['id']}", json={"ignored": True})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "id": account["id"],
+        "name": "Cuenta Online",
+        "iban": "ES******************1234",
+        "currency": "EUR",
+        "ignored": True,
+    }
+    assert api.get("/api/bank/status").json()["accounts"][0]["ignored"] is True
+    assert api.put("/api/bank/accounts/999", json={"ignored": True}).status_code == 404
+    assert api.put(f"/api/bank/accounts/{account['id']}", json={}).status_code == 422
+
+
 def test_trigger_sync_requires_consent(api: TestClient) -> None:
     response = api.post("/api/sync")
 

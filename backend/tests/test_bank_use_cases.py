@@ -15,6 +15,7 @@ from bank_poc.application.use_cases.import_bank_data import (
     ImportTransactions,
 )
 from bank_poc.application.use_cases.list_sync_runs import ListSyncRuns
+from bank_poc.application.use_cases.manage_accounts import AccountInput, UpdateAccount
 from bank_poc.application.use_cases.start_bank_authorization import (
     StartBankAuthorization,
 )
@@ -228,6 +229,18 @@ def test_status_with_expired_consent(uow: InMemoryUnitOfWork) -> None:
         0,
     )
     assert view.reauthorization_required
+
+
+def test_ignore_account(uow: InMemoryUnitOfWork) -> None:
+    account = uow.add_account()
+
+    updated = UpdateAccount(uow).execute(account.id, AccountInput(ignored=True))
+
+    assert (updated.ignored, updated.iban) == (True, "ES******************1234")
+    assert uow.commits == 1
+    assert [a.ignored for a in status(uow).accounts] == [True]
+    with pytest.raises(AccountNotFoundError, match="999"):
+        UpdateAccount(uow).execute(999, AccountInput(ignored=False))
 
 
 def test_list_sync_runs_most_recent_first(uow: InMemoryUnitOfWork) -> None:

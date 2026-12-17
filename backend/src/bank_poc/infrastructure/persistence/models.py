@@ -153,6 +153,7 @@ class AccountModel(TimestampMixin, Base):
     product: Mapped[str | None] = mapped_column(String(200))
     cash_account_type: Mapped[str | None] = mapped_column(String(10))
     currency: Mapped[str] = mapped_column(String(3))
+    ignored: Mapped[bool] = mapped_column(server_default=false())
 
     bank_session: Mapped[BankSessionModel | None] = relationship()
 

@@ -1,4 +1,4 @@
-"""Bank connection endpoints: consent flow and connection status."""
+"""Bank connection endpoints: consent flow, connection status and accounts."""
 
 import logging
 from datetime import datetime
@@ -15,9 +15,11 @@ from bank_poc.api.deps import (
     SettingsDep,
     StartBankAuthorizationDep,
     SyncAccountsDep,
+    UpdateAccountDep,
 )
 from bank_poc.application.errors import BankNotFoundError
 from bank_poc.application.ports.bank_gateway import BankGatewayError
+from bank_poc.application.use_cases.manage_accounts import AccountInput
 from bank_poc.domain.banking import BankSessionStatus, SyncStatus
 from bank_poc.domain.errors import AuthorizationError
 
@@ -46,10 +48,24 @@ class AccountStatus(BaseModel):
     name: str | None
     iban: str | None
     currency: str
+    # Left out of the dashboard and the budgets
+    ignored: bool
     transaction_count: int
     last_sync_at: datetime | None
     last_sync_status: SyncStatus | None
     last_sync_error: str | None
+
+
+class AccountUpdate(BaseModel):
+    ignored: bool
+
+
+class AccountOut(BaseModel):
+    id: int
+    name: str | None
+    iban: str | None
+    currency: str
+    ignored: bool
 
 
 class BankStatus(BaseModel):
@@ -118,3 +134,13 @@ def auth_callback(
 @router.get("/status")
 def bank_status(get_status: GetBankStatusDep) -> BankStatus:
     return BankStatus.model_validate(get_status.execute(), from_attributes=True)
+
+
+@router.put("/accounts/{account_id}")
+def update_account(
+    account_id: int, body: AccountUpdate, update: UpdateAccountDep
+) -> AccountOut:
+    """Ignored accounts are still synced and listed in the transactions, but
+    left out of the dashboard and the budgets."""
+    account = update.execute(account_id, AccountInput(ignored=body.ignored))
+    return AccountOut.model_validate(account, from_attributes=True)

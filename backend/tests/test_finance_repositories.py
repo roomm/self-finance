@@ -227,6 +227,33 @@ def test_balance_history(uow: SqlAlchemyUnitOfWork, seed: Seed) -> None:
     assert len(same_day) == 4
 
 
+def test_reports_leave_out_ignored_accounts(
+    uow: SqlAlchemyUnitOfWork, seed: Seed
+) -> None:
+    a, b = seed.accounts
+    year = (date(2026, 1, 1), date(2026, 12, 31))
+    with uow:
+        account = uow.accounts.get(b.id)
+        assert account is not None
+        account.ignored = True
+        uow.commit()
+
+    with uow:
+        stored = uow.accounts.get(b.id)
+        everything = uow.transactions.ledger(*year)
+        only_b = uow.transactions.ledger(*year, account_id=b.id)
+        history = uow.transactions.balance_history(year[1])
+        missing = uow.accounts.get(b.id + 100)
+
+    assert stored is not None and stored.ignored
+    assert len(everything) == 3
+    assert Decimal("2000.00") not in [e.amount for e in everything]
+    # Unless asked for explicitly
+    assert only_b == [LedgerEntry(date(2026, 2, 28), Decimal("2000.00"), None)]
+    assert {e.account_id for e in history} == {a.id}
+    assert missing is None
+
+
 def test_list_texts(uow: SqlAlchemyUnitOfWork, seed: Seed) -> None:
     cafe = seed.transactions["cafe"]
 

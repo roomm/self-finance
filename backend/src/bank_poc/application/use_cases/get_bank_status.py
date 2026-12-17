@@ -13,6 +13,7 @@ class AccountStatusView:
     # Masked: never expose full account numbers
     iban: str | None
     currency: str
+    ignored: bool
     transaction_count: int
     last_sync_at: datetime | None
     last_sync_status: SyncStatus | None
@@ -55,6 +56,7 @@ class GetBankStatus:
                         name=account.name,
                         iban=mask_iban(account.iban),
                         currency=account.currency,
+                        ignored=account.ignored,
                         transaction_count=counts.get(account.id, 0),
                         last_sync_at=last_run.finished_at if last_run else None,
                         last_sync_status=last_run.status if last_run else None,

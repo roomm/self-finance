@@ -47,6 +47,7 @@ export function bankStatus(
         name: 'Cuenta Online',
         iban: 'ES7600810000000000000001',
         currency: 'EUR',
+        ignored: false,
         transaction_count: 42,
         last_sync_at: '2026-08-01T08:00:00Z',
         last_sync_status: 'success',
