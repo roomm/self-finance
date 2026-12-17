@@ -1,8 +1,7 @@
 """Income and expense reports over the ledger (dated amounts and their category).
 
-Transactions in a transfer category are not income nor expenses. Otherwise the
-category kind decides: a refund in an expense category lowers the expenses
-instead of counting as income. Uncategorized transactions count by their sign.
+The sign of the amount decides: credits are income and debits are expenses,
+whatever their category. Categories only break the totals down.
 """
 
 from collections import defaultdict
@@ -13,7 +12,7 @@ from decimal import Decimal
 from enum import StrEnum
 
 from bank_poc.domain.calendar import iter_months, month_start
-from bank_poc.domain.categories import Category, CategoryKind, CategoryTree
+from bank_poc.domain.categories import Category, CategoryTree
 
 ZERO = Decimal("0.00")
 
@@ -41,23 +40,14 @@ class LedgerEntry:
 @dataclass(frozen=True)
 class Flow:
     kind: FlowKind
-    # Positive income or expense; negative for refunds and reversals
+    # Always positive (or zero)
     amount: Decimal
 
 
-def flow_of(entry: LedgerEntry, category: Category | None) -> Flow | None:
-    """How an entry counts in the reports; None for transfers."""
-    if category is None:
-        if entry.amount > 0:
-            return Flow(FlowKind.INCOME, entry.amount)
-        return Flow(FlowKind.EXPENSE, -entry.amount)
-    match category.kind:
-        case CategoryKind.TRANSFER:
-            return None
-        case CategoryKind.INCOME:
-            return Flow(FlowKind.INCOME, entry.amount)
-        case CategoryKind.EXPENSE:
-            return Flow(FlowKind.EXPENSE, -entry.amount)
+def flow_of(entry: LedgerEntry) -> Flow:
+    if entry.amount > 0:
+        return Flow(FlowKind.INCOME, entry.amount)
+    return Flow(FlowKind.EXPENSE, -entry.amount)
 
 
 @dataclass(frozen=True)
@@ -72,15 +62,13 @@ class MonthSummary:
 
 
 def monthly_summary(
-    entries: Iterable[LedgerEntry], tree: CategoryTree, first: date, last: date
+    entries: Iterable[LedgerEntry], first: date, last: date
 ) -> list[MonthSummary]:
     """Income and expenses of every month from `first` to `last`."""
     income: dict[date, Decimal] = defaultdict(lambda: ZERO)
     expenses: dict[date, Decimal] = defaultdict(lambda: ZERO)
     for entry in entries:
-        flow = flow_of(entry, tree.get(entry.category_id))
-        if flow is None:
-            continue
+        flow = flow_of(entry)
         totals = income if flow.kind == FlowKind.INCOME else expenses
         totals[month_start(entry.day)] += flow.amount
     return [
@@ -110,10 +98,9 @@ def _flows_by_group(
     grouping: CategoryGrouping,
 ) -> Iterable[tuple[Category | None, LedgerEntry, Decimal]]:
     for entry in entries:
-        category = tree.get(entry.category_id)
-        flow = flow_of(entry, category)
-        if flow is not None and flow.kind == kind:
-            yield _grouped(category, grouping), entry, flow.amount
+        flow = flow_of(entry)
+        if flow.kind == kind:
+            yield _grouped(tree.get(entry.category_id), grouping), entry, flow.amount
 
 
 def _by_total(total: Decimal, category: Category | None) -> tuple[Decimal, str]:
@@ -179,5 +166,8 @@ def category_trends(
 
 
 def spent_in(entries: Iterable[LedgerEntry], category_ids: frozenset[int]) -> Decimal:
-    """Net spending in the given categories (refunds lower it)."""
-    return sum((-e.amount for e in entries if e.category_id in category_ids), ZERO)
+    """Spending (the debits) in the given categories."""
+    return sum(
+        (-e.amount for e in entries if e.category_id in category_ids and e.amount < 0),
+        ZERO,
+    )

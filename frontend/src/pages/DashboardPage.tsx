@@ -1,0 +1,408 @@
+import { useMemo, useState } from 'react'
+import { Link } from 'react-router'
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Line,
+  LineChart,
+  XAxis,
+  YAxis,
+} from 'recharts'
+import type { Schemas } from '@/api/client'
+import { useApi } from '@/api/context'
+import { MonthPicker } from '@/components/MonthPicker'
+import { PageHeader } from '@/components/PageHeader'
+import { EmptyState, ErrorAlert, LoadingRows } from '@/components/QueryState'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card'
+import {
+  ChartContainer,
+  ChartLegend,
+  ChartLegendContent,
+  ChartTooltip,
+  ChartTooltipContent,
+  type ChartConfig,
+} from '@/components/ui/chart'
+import {
+  addMonths,
+  currentMonth,
+  formatMoney,
+  formatMonth,
+  formatPercent,
+  type Month,
+} from '@/lib/format'
+import { cn } from '@/lib/utils'
+
+const TREND_CATEGORIES = 5
+const UNCATEGORIZED = 'Sin categoría'
+
+const compactMoney = new Intl.NumberFormat('es-ES', {
+  notation: 'compact',
+  maximumFractionDigits: 1,
+})
+
+function Kpi({
+  title,
+  value,
+  detail,
+  className,
+}: {
+  title: string
+  value: string
+  detail?: string
+  className?: string
+}) {
+  return (
+    <Card size="sm">
+      <CardHeader>
+        <CardDescription>{title}</CardDescription>
+        <CardTitle className={cn('text-2xl tabular-nums', className)}>
+          {value}
+        </CardTitle>
+        {detail && <p className="text-xs text-muted-foreground">{detail}</p>}
+      </CardHeader>
+    </Card>
+  )
+}
+
+function changeFrom(current: number, previous: number | undefined) {
+  if (previous === undefined || previous === 0) {
+    return undefined
+  }
+  const change = (current - previous) / Math.abs(previous)
+  const sign = change > 0 ? '+' : ''
+  return `${sign}${formatPercent(change)} vs. mes anterior`
+}
+
+function Kpis({
+  months,
+  budgets,
+}: {
+  months: Schemas['MonthSummaryOut'][]
+  budgets: Schemas['BudgetStatusOut'][] | undefined
+}) {
+  const current = months.at(-1)
+  const previous = months.at(-2)
+  if (!current) {
+    return null
+  }
+  const income = Number(current.income)
+  const expenses = Number(current.expenses)
+  const net = Number(current.net)
+  const exceeded = budgets?.filter((b) => b.progress.status === 'exceeded')
+  const warning = budgets?.filter((b) => b.progress.status === 'warning')
+  let budgetsValue = '—'
+  let budgetsDetail: string | undefined = 'Sin presupuestos este mes'
+  if (budgets && budgets.length > 0) {
+    budgetsValue = `${budgets.length - (exceeded?.length ?? 0)}/${budgets.length}`
+    budgetsDetail = `${exceeded?.length ?? 0} superados · ${warning?.length ?? 0} en aviso`
+  }
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <Kpi
+        title="Ingresos"
+        value={formatMoney(income)}
+        detail={changeFrom(income, previous && Number(previous.income))}
+      />
+      <Kpi
+        title="Gastos"
+        value={formatMoney(expenses)}
+        detail={changeFrom(expenses, previous && Number(previous.expenses))}
+      />
+      <Kpi
+        title="Ahorro"
+        value={formatMoney(net)}
+        className={net < 0 ? 'text-expense' : 'text-income'}
+        detail={
+          income > 0
+            ? `${formatPercent(net / income)} de los ingresos`
+            : undefined
+        }
+      />
+      <Kpi
+        title="Presupuestos en orden"
+        value={budgetsValue}
+        detail={budgetsDetail}
+        className={exceeded?.length ? 'text-expense' : undefined}
+      />
+    </div>
+  )
+}
+
+const flowConfig = {
+  income: { label: 'Ingresos', color: 'var(--income)' },
+  expenses: { label: 'Gastos', color: 'var(--expense)' },
+} satisfies ChartConfig
+
+function IncomeVsExpenses({
+  months,
+}: {
+  months: Schemas['MonthSummaryOut'][]
+}) {
+  const data = months.map((m) => ({
+    month: formatMonth(m.month, 'short'),
+    income: Number(m.income),
+    expenses: Number(m.expenses),
+  }))
+  return (
+    <ChartContainer config={flowConfig} className="h-72 w-full">
+      <BarChart data={data} accessibilityLayer>
+        <CartesianGrid vertical={false} />
+        <XAxis dataKey="month" tickLine={false} axisLine={false} />
+        <YAxis
+          tickLine={false}
+          axisLine={false}
+          width={48}
+          tickFormatter={(value: number) => compactMoney.format(value)}
+        />
+        <ChartTooltip
+          content={
+            <ChartTooltipContent
+              formatter={(value, name) => (
+                <div className="flex w-full justify-between gap-4">
+                  <span className="text-muted-foreground">
+                    {flowConfig[name as keyof typeof flowConfig]?.label}
+                  </span>
+                  <span className="font-mono tabular-nums">
+                    {formatMoney(Number(value))}
+                  </span>
+                </div>
+              )}
+            />
+          }
+        />
+        <ChartLegend content={<ChartLegendContent />} />
+        <Bar dataKey="income" fill="var(--color-income)" radius={4} />
+        <Bar dataKey="expenses" fill="var(--color-expenses)" radius={4} />
+      </BarChart>
+    </ChartContainer>
+  )
+}
+
+function categoryName(category: Schemas['CategoryOut'] | null): string {
+  return category?.name ?? UNCATEGORIZED
+}
+
+function CategoryBreakdown({
+  totals,
+  month,
+}: {
+  totals: Schemas['CategoryTotalOut'][]
+  month: Month
+}) {
+  const spent = totals.reduce((sum, t) => sum + Math.max(Number(t.total), 0), 0)
+  if (totals.length === 0) {
+    return <EmptyState>No hay gastos este mes.</EmptyState>
+  }
+  const [year, monthNumber] = month.split('-').map(Number)
+  const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate()
+  const range = `date_from=${month}-01&date_to=${month}-${lastDay}`
+  return (
+    <ul className="space-y-3">
+      {totals.map((item) => {
+        const total = Number(item.total)
+        const share = spent > 0 ? Math.max(total, 0) / spent : 0
+        const filter = item.category
+          ? `category_id=${item.category.id}`
+          : 'uncategorized=true'
+        return (
+          <li key={item.category?.id ?? 'none'}>
+            <Link
+              to={`/transactions?${filter}&${range}`}
+              className="group block space-y-1"
+            >
+              <div className="flex items-baseline justify-between gap-2 text-sm">
+                <span className="group-hover:underline">
+                  {categoryName(item.category)}
+                  <span className="ml-2 text-xs text-muted-foreground">
+                    {item.count} mov.
+                  </span>
+                </span>
+                <span className="tabular-nums">
+                  {formatMoney(total)}
+                  <span className="ml-2 inline-block w-10 text-right text-xs text-muted-foreground">
+                    {formatPercent(share)}
+                  </span>
+                </span>
+              </div>
+              <div className="h-2 rounded-full bg-muted">
+                <div
+                  className="h-2 rounded-full bg-chart-1"
+                  style={{ width: `${share * 100}%` }}
+                />
+              </div>
+            </Link>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+function Trends({ trends }: { trends: Schemas['CategoryTrendOut'][] }) {
+  const { data, config } = useMemo(() => {
+    const top = trends.slice(0, TREND_CATEGORIES)
+    const rest = trends.slice(TREND_CATEGORIES)
+    const series = top.map((trend, index) => ({
+      key: `c${index}`,
+      label: categoryName(trend.category),
+      months: trend.months,
+    }))
+    if (rest.length > 0) {
+      series.push({
+        key: 'rest',
+        label: 'Resto',
+        months: rest[0].months.map((m, index) => ({
+          month: m.month,
+          amount: String(
+            rest.reduce((sum, t) => sum + Number(t.months[index].amount), 0),
+          ),
+        })),
+      })
+    }
+    const config: ChartConfig = Object.fromEntries(
+      series.map((s, index) => [
+        s.key,
+        {
+          label: s.label,
+          color:
+            s.key === 'rest'
+              ? 'var(--muted-foreground)'
+              : `var(--chart-${index + 1})`,
+        },
+      ]),
+    )
+    const months = trends[0]?.months.map((m) => m.month) ?? []
+    const data = months.map((month, index) => ({
+      month: formatMonth(month, 'short'),
+      ...Object.fromEntries(
+        series.map((s) => [s.key, Number(s.months[index].amount)]),
+      ),
+    }))
+    return { data, config }
+  }, [trends])
+  if (trends.length === 0) {
+    return <EmptyState>No hay gastos en estos meses.</EmptyState>
+  }
+  return (
+    <ChartContainer config={config} className="h-72 w-full">
+      <LineChart data={data} accessibilityLayer>
+        <CartesianGrid vertical={false} />
+        <XAxis dataKey="month" tickLine={false} axisLine={false} />
+        <YAxis
+          tickLine={false}
+          axisLine={false}
+          width={48}
+          tickFormatter={(value: number) => compactMoney.format(value)}
+        />
+        <ChartTooltip content={<ChartTooltipContent />} />
+        <ChartLegend content={<ChartLegendContent />} />
+        {Object.keys(config).map((key) => (
+          <Line
+            key={key}
+            dataKey={key}
+            type="monotone"
+            stroke={`var(--color-${key})`}
+            strokeWidth={2}
+            dot={false}
+          />
+        ))}
+      </LineChart>
+    </ChartContainer>
+  )
+}
+
+export function DashboardPage() {
+  const { $api } = useApi()
+  const [month, setMonth] = useState<Month>(currentMonth)
+  const monthly = $api.useQuery('get', '/api/dashboard/monthly', {
+    params: { query: { from_month: addMonths(month, -11), to_month: month } },
+  })
+  const categories = $api.useQuery('get', '/api/dashboard/categories', {
+    params: { query: { from_month: month, to_month: month, grouping: 'top' } },
+  })
+  const trends = $api.useQuery('get', '/api/dashboard/trends', {
+    params: {
+      query: {
+        from_month: addMonths(month, -5),
+        to_month: month,
+        grouping: 'top',
+      },
+    },
+  })
+  const budgets = $api.useQuery('get', '/api/budgets/status', {
+    params: { query: { month } },
+  })
+
+  return (
+    <>
+      <PageHeader
+        title="Panel"
+        description="Ingresos (abonos) y gastos (cargos)"
+        actions={<MonthPicker value={month} onChange={setMonth} />}
+      />
+      <div className="space-y-6">
+        {monthly.isError ? (
+          <ErrorAlert error={monthly.error} onRetry={() => monthly.refetch()} />
+        ) : monthly.data ? (
+          <Kpis months={monthly.data} budgets={budgets.data?.items} />
+        ) : (
+          <LoadingRows rows={2} />
+        )}
+        <Card>
+          <CardHeader>
+            <CardTitle>Ingresos y gastos</CardTitle>
+            <CardDescription>Últimos 12 meses</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {monthly.data ? (
+              <IncomeVsExpenses months={monthly.data} />
+            ) : (
+              !monthly.isError && <LoadingRows />
+            )}
+          </CardContent>
+        </Card>
+        <div className="grid gap-6 lg:grid-cols-2">
+          <Card>
+            <CardHeader>
+              <CardTitle>Gastos por categoría</CardTitle>
+              <CardDescription className="capitalize">
+                {formatMonth(month)}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {categories.isError ? (
+                <ErrorAlert error={categories.error} />
+              ) : categories.data ? (
+                <CategoryBreakdown totals={categories.data} month={month} />
+              ) : (
+                <LoadingRows />
+              )}
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>Tendencia de gastos</CardTitle>
+              <CardDescription>Últimos 6 meses por categoría</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {trends.isError ? (
+                <ErrorAlert error={trends.error} />
+              ) : trends.data ? (
+                <Trends trends={trends.data} />
+              ) : (
+                <LoadingRows />
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+    </>
+  )
+}

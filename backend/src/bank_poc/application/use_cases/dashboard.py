@@ -86,8 +86,10 @@ class GetMonthlySummary(_Report):
     ) -> list[MonthSummary]:
         months = self._range(first, last, DEFAULT_SUMMARY_MONTHS)
         with self._uow as uow:
-            entries, tree = self._load(uow, months, account_id)
-            return monthly_summary(entries, tree, months.first, months.last)
+            entries = uow.transactions.ledger(
+                months.first, month_end(months.last), account_id=account_id
+            )
+            return monthly_summary(entries, months.first, months.last)
 
 
 class GetCategoryTotals(_Report):

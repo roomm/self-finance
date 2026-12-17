@@ -95,27 +95,25 @@ def test_month_arithmetic() -> None:
 # Reports
 
 
-def test_monthly_summary_counts_by_category_kind(tree: CategoryTree) -> None:
+def test_monthly_summary_counts_by_sign() -> None:
     entries = [
         entry(date(2026, 1, 5), "2000.00", 5),
         entry(date(2026, 1, 6), "-50.00", 2),
-        # A refund lowers the expenses
+        # Whatever the category: a refund is income, a transfer an expense
         entry(date(2026, 1, 7), "10.00", 2),
-        # Transfers are not counted
         entry(date(2026, 1, 8), "-500.00", 6),
-        # Uncategorized: by sign
         entry(date(2026, 3, 1), "-5.00", None),
         entry(date(2026, 3, 2), "7.00", None),
     ]
 
-    summary = monthly_summary(entries, tree, JAN, MAR)
+    summary = monthly_summary(entries, JAN, MAR)
 
     assert summary == [
-        MonthSummary(JAN, Decimal("2000.00"), Decimal("40.00")),
+        MonthSummary(JAN, Decimal("2010.00"), Decimal("550.00")),
         MonthSummary(FEB, Decimal("0.00"), Decimal("0.00")),
         MonthSummary(MAR, Decimal("7.00"), Decimal("5.00")),
     ]
-    assert summary[0].net == Decimal("1960.00")
+    assert summary[0].net == Decimal("1460.00")
 
 
 def test_category_totals(tree: CategoryTree) -> None:
@@ -125,6 +123,8 @@ def test_category_totals(tree: CategoryTree) -> None:
         entry(JAN, "-20.00", None),
         entry(JAN, "-15.00", 2),
         entry(JAN, "1000.00", 5),
+        # A refund counts as income in its category
+        entry(JAN, "5.00", 2),
     ]
 
     by_category = category_totals(entries, tree)
@@ -142,7 +142,8 @@ def test_category_totals(tree: CategoryTree) -> None:
         (None, Decimal("20.00")),
     ]
     assert [(t.category and t.category.id, t.total) for t in income] == [
-        (5, Decimal("1000.00"))
+        (5, Decimal("1000.00")),
+        (2, Decimal("5.00")),
     ]
 
 
@@ -174,7 +175,8 @@ def test_spent_in() -> None:
         entry(JAN, "-1.00", None),
     ]
 
-    assert spent_in(entries, frozenset({2})) == Decimal("25.00")
+    # Refunds do not lower the spending
+    assert spent_in(entries, frozenset({2})) == Decimal("30.00")
     assert spent_in([], frozenset({2})) == Decimal("0.00")
 
 

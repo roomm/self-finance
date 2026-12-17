@@ -1,6 +1,6 @@
 """Dashboard: income and expenses per month and per category.
 
-Transfers between own accounts are not counted.
+Credits are income and debits are expenses, whatever their category.
 """
 
 from decimal import Decimal

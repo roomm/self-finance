@@ -324,7 +324,7 @@ def test_category_errors(api: TestClient, category_ids: dict[str, int]) -> None:
 # Dashboard
 
 
-def test_monthly_summary_excludes_transfers(
+def test_monthly_summary_counts_by_sign(
     api: TestClient, ledger: dict[str, int]
 ) -> None:
     months = ok(
@@ -339,8 +339,9 @@ def test_monthly_summary_excludes_transfers(
         {
             "month": "2026-03",
             "income": "2000.00",
-            "expenses": "58.69",
-            "net": "1941.31",
+            # Including the transfer
+            "expenses": "558.69",
+            "net": "1441.31",
         },
     ]
 
@@ -359,11 +360,13 @@ def test_category_totals(api: TestClient, ledger: dict[str, int]) -> None:
     assert [
         (t["category"] and t["category"]["path"], t["total"]) for t in by_category
     ] == [
+        ("Transferencias > Entre cuentas propias", "500.00"),
         ("Alimentación > Supermercado", "45.20"),
         (None, "9.99"),
         ("Alimentación > Cafeterías", "3.50"),
     ]
     assert [(t["category"] and t["category"]["path"], t["count"]) for t in by_top] == [
+        ("Transferencias", 1),
         ("Alimentación", 2),
         (None, 1),
     ]
@@ -378,8 +381,13 @@ def test_category_trends(api: TestClient, ledger: dict[str, int]) -> None:
         )
     )
 
-    food = trends[0]
-    assert (food["category"]["path"], food["total"]) == ("Alimentación", "48.70")
+    assert [t["category"] and t["category"]["path"] for t in trends] == [
+        "Transferencias",
+        "Alimentación",
+        None,
+    ]
+    food = trends[1]
+    assert food["total"] == "48.70"
     assert food["months"] == [
         {"month": "2026-02", "amount": "0.00"},
         {"month": "2026-03", "amount": "48.70"},

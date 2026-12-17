@@ -620,8 +620,8 @@ def test_monthly_summary(
     assert [(m.month.month, m.income, m.expenses) for m in summary] == [
         (1, Decimal("0.00"), Decimal("20.00")),
         (2, Decimal("2000.00"), Decimal("0.00")),
-        # The transfer is not counted
-        (3, Decimal("0.00"), Decimal("48.70")),
+        # Including the transfer
+        (3, Decimal("0.00"), Decimal("548.70")),
     ]
 
 
@@ -658,10 +658,14 @@ def test_category_totals_default_to_the_current_month(
     )
 
     assert [(t.category, t.total) for t in by_category] == [
+        (categories["transfer"], Decimal("500.00")),
         (categories["market"], Decimal("45.20")),
         (categories["restaurant"], Decimal("3.50")),
     ]
-    assert [(t.category, t.count) for t in by_top] == [(categories["food"], 2)]
+    assert [(t.category, t.count) for t in by_top] == [
+        (categories["transfer"], 1),
+        (categories["food"], 2),
+    ]
     assert [(t.category, t.total) for t in income] == [
         (categories["salary"], Decimal("2000.00"))
     ]
@@ -675,10 +679,11 @@ def test_category_trends(
     trends = GetCategoryTrends(uow, today=today).execute(first=date(2026, 1, 1))
 
     assert [(t.category, t.total) for t in trends] == [
+        (categories["transfer"], Decimal("500.00")),
         (categories["food"], Decimal("48.70")),
         (None, Decimal("20.00")),
     ]
-    assert [m.amount for m in trends[0].months] == [
+    assert [m.amount for m in trends[1].months] == [
         Decimal("0.00"),
         Decimal("0.00"),
         Decimal("48.70"),

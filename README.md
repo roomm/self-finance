@@ -83,6 +83,29 @@ docker compose down
 
 ### Sin Docker
 
+Requisitos: Python 3.15 con [uv](https://docs.astral.sh/uv/) y Node 26 con [pnpm](https://pnpm.io/). Ejecuta la aplicación en dos terminales:
+
+```powershell
+# Terminal 1: backend en http://localhost:8000 (SQLite en backend/data/finance.db)
+cd backend
+uv sync
+uv run alembic upgrade head               # crea o actualiza la base de datos
+uv run uvicorn bank_poc.main:app --reload
+
+# Terminal 2: frontend en http://localhost:5173 (Vite redirige /api al backend)
+cd frontend
+pnpm install
+pnpm dev
+```
+
+- Arranca el backend desde `backend/`: lee `../.env` (el de la raíz) y `.env`, y las rutas relativas (`DATA_DIR`, `ENABLE_BANKING_KEY`) parten de ahí. Por eso la clave va como `ENABLE_BANKING_KEY=../keys/tu-clave.pem` (en Docker se sustituye por el secreto).
+- No ejecutes a la vez el backend local y el de Docker: usan el mismo puerto (8000) y el mismo fichero SQLite.
+- Para usar PostgreSQL en lugar de SQLite, define `DATABASE_URL=postgresql+psycopg://usuario:contraseña@localhost:5432/finance`.
+- Con llama.cpp, usa `LLAMACPP_BASE_URL=http://localhost:8081/v1` (el host `llamacpp` solo existe dentro de Docker) y arráncalo con `docker compose --profile local-llm up -d llamacpp` o con tu propio `llama-server`.
+- Para probar el build de producción sin nginx: `pnpm build ; pnpm preview` sirve `dist/` en http://localhost:4173 con el mismo proxy de `/api`. Pon `FRONTEND_URL=http://localhost:4173` para que la vuelta del banco llegue a esa versión.
+
+Tests, migraciones y CLI:
+
 ```powershell
 # Backend
 cd backend
@@ -102,9 +125,8 @@ uv run python -m bank_poc.cli categorize --ai --limit 200  # y la IA a los 200 m
 
 # Frontend
 cd frontend
-pnpm install
-pnpm dev
 pnpm lint ; pnpm test ; pnpm build
+pnpm exec prettier --check .
 ```
 
 ### Conexión con el banco
@@ -153,7 +175,7 @@ La documentación interactiva está en `http://localhost:8000/docs`. Las cantida
 | `POST /api/rules` | Crea una regla (`{"category_id": 12, "pattern": "BAR PACO", "field": "description", "match_type": "contains", "priority": 100}`) y la aplica a los movimientos sin categoría y a las sugerencias de la IA sin confirmar (también al editarla, si está activa). |
 | `POST /api/rules/preview` | Prueba un patrón sin guardarlo: cuántos movimientos coinciden, a cuántos se aplicaría y una muestra de los más recientes. |
 
-**Panel** (los movimientos entre categorías de tipo `transfer` no cuentan)
+**Panel** (los abonos son ingresos y los cargos gastos, sea cual sea su categoría; las categorías solo desglosan los totales)
 
 | Endpoint | Uso |
 |---|---|
@@ -187,3 +209,21 @@ uv run python -m bank_poc.cli openapi --output ../frontend/src/api/openapi.json
 cd ../frontend
 pnpm generate:api   # src/api/schema.d.ts
 ```
+
+### Frontend
+
+React + TypeScript (Vite), [shadcn/ui](https://ui.shadcn.com/) con Tailwind, TanStack Query para los datos y React Router. Los textos están en español; las cantidades y fechas se formatean con `Intl` (`es-ES`, EUR).
+
+| Página | Ruta | Contenido |
+|---|---|---|
+| Panel | `/` | Ingresos, gastos y neto por mes, gasto por categoría, tendencias y estado de los presupuestos del mes. |
+| Movimientos | `/transactions` | Tabla paginada con filtros (guardados en la URL), cambio de categoría (opcionalmente creando una regla) y exportación a CSV. |
+| Revisión | `/review` | Sugerencias de la IA pendientes: confirmar o corregir cada una (opcionalmente creando una regla). |
+| Presupuestos | `/budgets` | Límites mensuales por categoría con su progreso. |
+| Objetivos | `/goals` | Objetivos de ahorro, aportaciones y aportación mensual necesaria. |
+| Reglas | `/rules` | Reglas (con vista previa de coincidencias) y árbol de categorías. |
+| Ajustes | `/settings` | Conexión con el banco y consentimiento, sincronización manual con su historial y ajustes de IA. |
+
+Las páginas se cargan bajo demanda (rutas `lazy`), y React va en un chunk aparte. En desarrollo, Vite redirige `/api` al backend (`VITE_API_PROXY_TARGET`, `http://localhost:8000` por defecto); en producción lo hace nginx, que además sirve `index.html` para cualquier ruta de la SPA.
+
+Los tests (Vitest + Testing Library) renderizan las páginas con las rutas reales y una API simulada (`src/test/mockApi.ts`, `src/test/render.tsx`), así que no necesitan el backend.
