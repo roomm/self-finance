@@ -3,23 +3,14 @@
 import logging
 import threading
 from dataclasses import dataclass, field
-from datetime import datetime
 
 from bank_poc.application.clock import Clock, utc_now
 from bank_poc.application.errors import SyncAlreadyRunningError
 from bank_poc.application.ports.bank_gateway import BankGateway, BankGatewayError
 from bank_poc.application.ports.unit_of_work import UnitOfWork
 from bank_poc.application.services import upsert_transactions
-from bank_poc.application.use_cases.categorize_transactions import (
-    CategorizeTransactions,
-)
-from bank_poc.domain.banking import (
-    Account,
-    SyncRun,
-    SyncStatus,
-    needs_catch_up,
-    sync_date_from,
-)
+from bank_poc.application.use_cases.categorization import CategorizationUseCases
+from bank_poc.domain.banking import Account, SyncRun, SyncStatus, sync_date_from
 from bank_poc.domain.errors import ConsentRequiredError
 
 logger = logging.getLogger(__name__)
@@ -51,7 +42,7 @@ class SyncResult:
         )
 
 
-class SyncAccounts:
+class SyncUseCases:
     """With a `categorizer`, new transactions are categorized after the sync."""
 
     def __init__(
@@ -60,7 +51,7 @@ class SyncAccounts:
         gateway: BankGateway,
         *,
         overlap_days: int,
-        categorizer: CategorizeTransactions | None = None,
+        categorizer: CategorizationUseCases | None = None,
         clock: Clock = utc_now,
     ) -> None:
         self._uow = uow
@@ -81,7 +72,7 @@ class SyncAccounts:
             if not uow.accounts.has_usable_consent(self._clock()):
                 raise ConsentRequiredError("No active bank consent")
 
-    def execute(self) -> list[SyncResult]:
+    def sync(self) -> list[SyncResult]:
         """Sync every account with an active consent; one `SyncRun` per account."""
         if not _sync_lock.acquire(blocking=False):
             raise SyncAlreadyRunningError("A synchronization is already running")
@@ -96,10 +87,10 @@ class SyncAccounts:
         finally:
             _sync_lock.release()
 
-    def run_in_background(self) -> None:
+    def sync_in_background(self) -> None:
         """Entry point for background jobs: never raises, only logs."""
         try:
-            self.execute()
+            self.sync()
         except (SyncAlreadyRunningError, ConsentRequiredError) as exc:
             logger.warning("Synchronization skipped: %s", exc)
         except Exception:
@@ -110,7 +101,7 @@ class SyncAccounts:
         if self._categorizer is None:
             return
         try:
-            self._categorizer.execute(
+            self._categorizer.categorize(
                 ai_ids=[i for result in results for i in result.new_transaction_ids]
             )
         except Exception:
@@ -170,16 +161,3 @@ class SyncAccounts:
         run.fail(str(exc), self._clock())
         uow.commit()
         return SyncResult.of(run)
-
-
-class CheckSyncCatchUp:
-    """Whether a sync is overdue (e.g. the app was down at the scheduled time)."""
-
-    def __init__(self, uow: UnitOfWork, *, clock: Clock = utc_now) -> None:
-        self._uow = uow
-        self._clock = clock
-
-    def execute(self) -> bool:
-        with self._uow as uow:
-            last_success: datetime | None = uow.sync_runs.last_success_finished_at()
-        return needs_catch_up(last_success, self._clock())

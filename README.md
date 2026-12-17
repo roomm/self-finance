@@ -47,7 +47,7 @@ Arquitectura por capas en `backend/src/bank_poc/` (las dependencias apuntan haci
 | Capa | Contenido |
 |---|---|
 | `domain/` | Entidades (dataclasses puras) y reglas de negocio, sin dependencias de frameworks. |
-| `application/` | Casos de uso (`use_cases/`) y puertos (`ports/`: repositorios, Unit of Work, pasarela bancaria, clasificador de IA). |
+| `application/` | Casos de uso (`use_cases/`: una clase por área funcional, p. ej. `BudgetUseCases`, con un método público por caso de uso) y puertos (`ports/`: repositorios, Unit of Work, pasarela bancaria, clasificador de IA). |
 | `infrastructure/` | Adaptadores: SQLAlchemy (modelos declarativos, mappers dominio ↔ ORM, repositorios, Unit of Work), cliente Enable Banking, proveedores de LLM (OpenRouter, llama.cpp), scheduler. |
 | `api/` | Routers FastAPI: validan la entrada, llaman a un caso de uso y traducen errores a HTTP. |
 

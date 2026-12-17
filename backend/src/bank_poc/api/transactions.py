@@ -9,7 +9,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel
 
-from bank_poc.api.deps import ExportTransactionsDep, ListTransactionsDep
+from bank_poc.api.deps import TransactionsDep
 from bank_poc.api.schemas import TransactionOut, transaction_out
 from bank_poc.application.use_cases.transactions import (
     TEXT_FILTER_MAX_LENGTH,
@@ -82,12 +82,12 @@ FiltersDep = Annotated[TransactionFilters, Depends(transaction_filters)]
 @router.get("/transactions")
 def list_transactions(
     filters: FiltersDep,
-    list_page: ListTransactionsDep,
+    transactions: TransactionsDep,
     limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
 ) -> TransactionPageOut:
     """Transactions matching the filters, newest first."""
-    page = list_page.execute(filters, limit=limit, offset=offset)
+    page = transactions.search(filters, limit=limit, offset=offset)
     return TransactionPageOut(
         total=page.total, items=[transaction_out(view) for view in page.items]
     )
@@ -136,9 +136,9 @@ def transactions_csv(views: list[TransactionView]) -> str:
     response_class=Response,
     responses={200: {"content": {"text/csv": {"schema": {"type": "string"}}}}},
 )
-def export_transactions(filters: FiltersDep, export: ExportTransactionsDep) -> Response:
+def export_transactions(filters: FiltersDep, transactions: TransactionsDep) -> Response:
     """Every transaction matching the filters as CSV (UTF-8 with BOM)."""
-    content = transactions_csv(export.execute(filters))
+    content = transactions_csv(transactions.export(filters))
     return Response(
         content=content.encode("utf-8-sig"),
         media_type="text/csv; charset=utf-8",

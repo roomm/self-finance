@@ -6,24 +6,15 @@ from decimal import Decimal
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
-from bank_poc.api.deps import (
-    ConfirmCategoryDep,
-    CorrectCategoryDep,
-    CreateCategoryDep,
-    DeleteCategoryDep,
-    GetCategoryDep,
-    ListCategoriesDep,
-    ListReviewQueueDep,
-    UpdateCategoryDep,
-)
+from bank_poc.api.deps import CategoriesDep, CategorizationDep
 from bank_poc.api.schemas import CategoryOut, category_out
 from bank_poc.application.errors import (
     CategoryNotFoundError,
     NotCategorizedError,
     TransactionNotFoundError,
 )
-from bank_poc.application.use_cases.manage_categories import CategoryChanges
-from bank_poc.application.use_cases.review_categories import (
+from bank_poc.application.use_cases.categories import CategoryChanges
+from bank_poc.application.use_cases.categorization import (
     CategoryAssignment,
     NewRule,
 )
@@ -112,38 +103,38 @@ def _changes(body: CategoryIn) -> CategoryChanges:
 
 
 @router.get("/categories")
-def list_categories(list_all: ListCategoriesDep) -> list[CategoryOut]:
-    return [category_out(category) for category in list_all.execute()]
+def list_categories(categories: CategoriesDep) -> list[CategoryOut]:
+    return [category_out(category) for category in categories.list_all()]
 
 
 @router.get("/categories/{category_id}")
-def get_category(category_id: int, get: GetCategoryDep) -> CategoryOut:
-    return category_out(get.execute(category_id))
+def get_category(category_id: int, categories: CategoriesDep) -> CategoryOut:
+    return category_out(categories.get(category_id))
 
 
 @router.post("/categories", status_code=status.HTTP_201_CREATED)
-def create_category(body: CategoryIn, create: CreateCategoryDep) -> CategoryOut:
-    return category_out(create.execute(_changes(body)))
+def create_category(body: CategoryIn, categories: CategoriesDep) -> CategoryOut:
+    return category_out(categories.create(_changes(body)))
 
 
 @router.put("/categories/{category_id}")
 def update_category(
-    category_id: int, body: CategoryIn, update: UpdateCategoryDep
+    category_id: int, body: CategoryIn, categories: CategoriesDep
 ) -> CategoryOut:
     """Rename or move a category; a new kind applies to its subcategories."""
-    return category_out(update.execute(category_id, _changes(body)))
+    return category_out(categories.update(category_id, _changes(body)))
 
 
 @router.delete("/categories/{category_id}")
 def delete_category(
     category_id: int,
-    delete: DeleteCategoryDep,
+    categories: CategoriesDep,
     reassign_to: int | None = Query(
         None, description="Category to move its transactions and rules to"
     ),
 ) -> DeletedCategoryOut:
     """Delete a category without subcategories; its budgets are deleted too."""
-    result = delete.execute(category_id, reassign_to=reassign_to)
+    result = categories.delete(category_id, reassign_to=reassign_to)
     return DeletedCategoryOut(
         moved_transactions=result.moved_transactions,
         moved_rules=result.moved_rules,
@@ -152,22 +143,22 @@ def delete_category(
 
 @router.get("/review")
 def review_queue(
-    list_queue: ListReviewQueueDep,
+    categorization: CategorizationDep,
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
 ) -> ReviewPageOut:
     """AI suggestions below the confidence threshold, newest first."""
     return ReviewPageOut.model_validate(
-        list_queue.execute(limit=limit, offset=offset), from_attributes=True
+        categorization.review_queue(limit=limit, offset=offset), from_attributes=True
     )
 
 
 @router.post("/transactions/{transaction_id}/category/confirm")
 def confirm_category(
-    transaction_id: int, confirm: ConfirmCategoryDep
+    transaction_id: int, categorization: CategorizationDep
 ) -> CategoryAssignmentOut:
     try:
-        return _assignment_out(confirm.execute(transaction_id))
+        return _assignment_out(categorization.confirm(transaction_id))
     except TransactionNotFoundError as exc:
         raise _transaction_not_found(exc) from exc
     except NotCategorizedError as exc:
@@ -176,7 +167,9 @@ def confirm_category(
 
 @router.put("/transactions/{transaction_id}/category")
 def correct_category(
-    transaction_id: int, body: CategoryCorrectionIn, correct: CorrectCategoryDep
+    transaction_id: int,
+    body: CategoryCorrectionIn,
+    categorization: CategorizationDep,
 ) -> CorrectionOut:
     """Set the category chosen by the user (and optionally create a rule)."""
     rule = (
@@ -190,7 +183,7 @@ def correct_category(
         else None
     )
     try:
-        result = correct.execute(transaction_id, body.category_id, rule=rule)
+        result = categorization.correct(transaction_id, body.category_id, rule=rule)
     except TransactionNotFoundError as exc:
         raise _transaction_not_found(exc) from exc
     except (CategoryNotFoundError, InvalidRuleError) as exc:

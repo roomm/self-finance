@@ -17,25 +17,16 @@ class AISettingsInput:
     confidence_threshold: Decimal | None = None
 
 
-def load_ai_settings(uow: UnitOfWork) -> AISettings:
-    """The stored settings; empty (all from the environment) if never saved."""
-    return uow.ai_settings.get() or AISettings()
-
-
-class GetAISettings:
+class AISettingsUseCases:
     def __init__(self, uow: UnitOfWork) -> None:
         self._uow = uow
 
-    def execute(self) -> AISettings:
+    def get(self) -> AISettings:
+        """The stored settings; empty (all from the environment) if never saved."""
         with self._uow as uow:
-            return load_ai_settings(uow)
+            return uow.ai_settings.get() or AISettings()
 
-
-class UpdateAISettings:
-    def __init__(self, uow: UnitOfWork) -> None:
-        self._uow = uow
-
-    def execute(self, data: AISettingsInput) -> AISettings:
+    def update(self, data: AISettingsInput) -> AISettings:
         with self._uow as uow:
             stored = uow.ai_settings.get()
             settings = stored or AISettings()

@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 
-from bank_poc.application.use_cases.sync_accounts import CheckSyncCatchUp
+from bank_poc.application.use_cases.accounts import AccountUseCases
 from bank_poc.composition import (
     build_sync,
     create_classifier,
@@ -29,7 +29,8 @@ CATCH_UP_DELAY = timedelta(seconds=30)
 
 def scheduled_sync(settings: Settings, *, catch_up: bool = False) -> None:
     uow = SqlAlchemyUnitOfWork(database.get_sessionmaker())
-    if catch_up and not CheckSyncCatchUp(uow).execute():
+    accounts = AccountUseCases(uow, consent_warning_days=settings.consent_warning_days)
+    if catch_up and not accounts.needs_sync_catch_up():
         logger.info("Last sync is recent, skipping catch-up")
         return
     settings = load_effective_settings(uow, settings)
@@ -40,7 +41,7 @@ def scheduled_sync(settings: Settings, *, catch_up: bool = False) -> None:
         return
     classifier = create_classifier(settings)
     try:
-        build_sync(uow, gateway, settings, classifier).run_in_background()
+        build_sync(uow, gateway, settings, classifier).sync_in_background()
     finally:
         gateway.close()
         if classifier is not None:

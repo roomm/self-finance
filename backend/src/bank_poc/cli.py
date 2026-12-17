@@ -7,10 +7,7 @@ import sys
 from pathlib import Path
 
 from bank_poc.application.errors import AccountNotFoundError
-from bank_poc.application.use_cases.import_bank_data import (
-    ImportBankSession,
-    ImportTransactions,
-)
+from bank_poc.application.use_cases.bank_import import BankImportUseCases
 from bank_poc.composition import (
     build_categorizer,
     build_sync,
@@ -30,14 +27,14 @@ from bank_poc.infrastructure.persistence.unit_of_work import SqlAlchemyUnitOfWor
 
 
 def import_poc(args: argparse.Namespace) -> None:
-    uow = SqlAlchemyUnitOfWork(database.get_sessionmaker())
+    importer = BankImportUseCases(SqlAlchemyUnitOfWork(database.get_sessionmaker()))
     if args.session.exists():
         session = parse_authorized_session(
             AuthorizeSessionResponse.model_validate_json(
                 args.session.read_text(encoding="utf-8")
             )
         )
-        imported = ImportBankSession(uow).execute(session)
+        imported = importer.import_session(session)
         print(
             f"Session imported ({imported.status}), {imported.account_count} accounts"
         )
@@ -52,7 +49,7 @@ def import_poc(args: argparse.Namespace) -> None:
         for raw in json.loads(args.transactions.read_text(encoding="utf-8"))
     ]
     try:
-        result = ImportTransactions(uow).execute(records, account_uid=args.account_uid)
+        result = importer.import_transactions(records, account_uid=args.account_uid)
     except AccountNotFoundError as exc:
         raise SystemExit(f"{exc} (--account-uid)") from exc
     stats = result.stats
@@ -69,7 +66,7 @@ def sync(_args: argparse.Namespace) -> None:
     gateway = EnableBankingGateway(EnableBankingClient.from_settings(settings))
     classifier = create_classifier(settings)
     try:
-        results = build_sync(uow, gateway, settings, classifier).execute()
+        results = build_sync(uow, gateway, settings, classifier).sync()
     finally:
         gateway.close()
         if classifier is not None:
@@ -91,7 +88,7 @@ def categorize(args: argparse.Namespace) -> None:
     if args.ai and classifier is None:
         raise SystemExit("AI categorization is not configured (LLM_PROVIDER)")
     try:
-        result = build_categorizer(uow, settings, classifier).execute(
+        result = build_categorizer(uow, settings, classifier).categorize(
             use_ai=args.ai, ai_limit=args.limit
         )
     finally:

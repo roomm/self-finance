@@ -3,22 +3,13 @@ from datetime import timedelta
 import pytest
 
 from bank_poc.application.errors import AccountNotFoundError, BankNotFoundError
-from bank_poc.application.use_cases.complete_bank_authorization import (
-    CompleteBankAuthorization,
-)
-from bank_poc.application.use_cases.get_bank_status import (
+from bank_poc.application.use_cases.accounts import (
+    AccountInput,
+    AccountUseCases,
     BankStatusView,
-    GetBankStatus,
 )
-from bank_poc.application.use_cases.import_bank_data import (
-    ImportBankSession,
-    ImportTransactions,
-)
-from bank_poc.application.use_cases.list_sync_runs import ListSyncRuns
-from bank_poc.application.use_cases.manage_accounts import AccountInput, UpdateAccount
-from bank_poc.application.use_cases.start_bank_authorization import (
-    StartBankAuthorization,
-)
+from bank_poc.application.use_cases.bank_connection import BankConnectionUseCases
+from bank_poc.application.use_cases.bank_import import BankImportUseCases
 from bank_poc.domain.banking import (
     AUTH_REQUEST_TTL,
     MAX_CONSENT,
@@ -54,10 +45,10 @@ def gateway() -> FakeGateway:
 
 
 def start(uow: InMemoryUnitOfWork, gateway: FakeGateway) -> str:
-    use_case = StartBankAuthorization(
+    bank = BankConnectionUseCases(
         uow, gateway, redirect_url=REDIRECT, clock=lambda: NOW
     )
-    use_case.execute(aspsp_name="Banco Sabadell", aspsp_country="ES")
+    bank.start_authorization(aspsp_name="Banco Sabadell", aspsp_country="ES")
     return gateway.authorizations[-1]["state"]
 
 
@@ -68,9 +59,10 @@ def complete(
     *,
     later: timedelta = timedelta(0),
 ) -> None:
-    CompleteBankAuthorization(uow, gateway, clock=lambda: NOW + later).execute(
-        state=state, code="c0de"
+    bank = BankConnectionUseCases(
+        uow, gateway, redirect_url=REDIRECT, clock=lambda: NOW + later
     )
+    bank.complete_authorization(state=state, code="c0de")
 
 
 def test_start_authorization_stores_state(
@@ -94,10 +86,10 @@ def test_start_authorization_stores_state(
 def test_start_authorization_unknown_bank(
     uow: InMemoryUnitOfWork, gateway: FakeGateway
 ) -> None:
-    use_case = StartBankAuthorization(uow, gateway, redirect_url=REDIRECT)
+    bank = BankConnectionUseCases(uow, gateway, redirect_url=REDIRECT)
 
     with pytest.raises(BankNotFoundError, match="Banco Inventado"):
-        use_case.execute(aspsp_name="Banco Inventado", aspsp_country="ES")
+        bank.start_authorization(aspsp_name="Banco Inventado", aspsp_country="ES")
     assert uow.store.all(BankAuthRequest) == []
 
 
@@ -177,8 +169,12 @@ def test_reconnecting_keeps_accounts(
     assert first.bank_session.session_id == "session-2"
 
 
+def accounts(uow: InMemoryUnitOfWork) -> AccountUseCases:
+    return AccountUseCases(uow, consent_warning_days=14, clock=lambda: NOW)
+
+
 def status(uow: InMemoryUnitOfWork) -> BankStatusView:
-    return GetBankStatus(uow, consent_warning_days=14, clock=lambda: NOW).execute()
+    return accounts(uow).bank_status()
 
 
 def test_status_without_connection(uow: InMemoryUnitOfWork) -> None:
@@ -234,13 +230,13 @@ def test_status_with_expired_consent(uow: InMemoryUnitOfWork) -> None:
 def test_ignore_account(uow: InMemoryUnitOfWork) -> None:
     account = uow.add_account()
 
-    updated = UpdateAccount(uow).execute(account.id, AccountInput(ignored=True))
+    updated = accounts(uow).update_account(account.id, AccountInput(ignored=True))
 
     assert (updated.ignored, updated.iban) == (True, "ES******************1234")
     assert uow.commits == 1
     assert [a.ignored for a in status(uow).accounts] == [True]
     with pytest.raises(AccountNotFoundError, match="999"):
-        UpdateAccount(uow).execute(999, AccountInput(ignored=False))
+        accounts(uow).update_account(999, AccountInput(ignored=False))
 
 
 def test_list_sync_runs_most_recent_first(uow: InMemoryUnitOfWork) -> None:
@@ -249,13 +245,15 @@ def test_list_sync_runs_most_recent_first(uow: InMemoryUnitOfWork) -> None:
         uow.sync_runs.add(SyncRun.start(account.id, NOW + timedelta(minutes=minutes)))
     uow.store.commit()
 
-    runs = ListSyncRuns(uow).execute(2)
+    runs = accounts(uow).sync_runs(2)
 
     assert [r.started_at.minute for r in runs] == [3, 2]
 
 
 def test_import_session_and_transactions(uow: InMemoryUnitOfWork) -> None:
-    imported = ImportBankSession(uow, clock=lambda: NOW).execute(authorized_session())
+    imported = BankImportUseCases(uow, clock=lambda: NOW).import_session(
+        authorized_session()
+    )
     assert (imported.status, imported.account_count) == (BankSessionStatus.ACTIVE, 2)
 
     savings = "ES9100810000000000005678"
@@ -264,8 +262,8 @@ def test_import_session_and_transactions(uow: InMemoryUnitOfWork) -> None:
         make_record("2", "-2", own_iban=savings, status="CNCL"),
         make_record("3", "-3", own_iban="ES000"),
     ]
-    first = ImportTransactions(uow).execute(records, account_uid=None)
-    again = ImportTransactions(uow).execute(records, account_uid=None)
+    first = BankImportUseCases(uow).import_transactions(records, account_uid=None)
+    again = BankImportUseCases(uow).import_transactions(records, account_uid=None)
 
     assert first.masked_iban == "ES******************5678"
     assert (first.stats.inserted, first.stats.skipped) == (2, 1)
@@ -277,11 +275,11 @@ def test_import_session_and_transactions(uow: InMemoryUnitOfWork) -> None:
 
 
 def test_import_transactions_unknown_account(uow: InMemoryUnitOfWork) -> None:
-    ImportBankSession(uow, clock=lambda: NOW).execute(authorized_session())
+    BankImportUseCases(uow, clock=lambda: NOW).import_session(authorized_session())
 
     with pytest.raises(AccountNotFoundError, match="uid-x"):
-        ImportTransactions(uow).execute([], account_uid="uid-x")
+        BankImportUseCases(uow).import_transactions([], account_uid="uid-x")
     with pytest.raises(AccountNotFoundError, match="specify its uid"):
-        ImportTransactions(uow).execute(
+        BankImportUseCases(uow).import_transactions(
             [make_record("1", "-1", own_iban="ES000")], account_uid=None
         )

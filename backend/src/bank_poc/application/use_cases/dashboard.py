@@ -54,10 +54,68 @@ class MonthRange:
         return cls(first, last)
 
 
-class _Report:
+class DashboardUseCases:
     def __init__(self, uow: UnitOfWork, *, today: Today) -> None:
         self._uow = uow
         self._today = today
+
+    def monthly_summary(
+        self,
+        *,
+        first: date | None = None,
+        last: date | None = None,
+        account_id: int | None = None,
+    ) -> list[MonthSummary]:
+        """Income, expenses and net per month (12 months up to now by default)."""
+        months = self._range(first, last, DEFAULT_SUMMARY_MONTHS)
+        with self._uow as uow:
+            entries = uow.transactions.ledger(
+                months.first, month_end(months.last), account_id=account_id
+            )
+            return monthly_summary(entries, months.first, months.last)
+
+    def monthly_balances(
+        self, *, first: date | None = None, last: date | None = None
+    ) -> list[MonthBalance]:
+        """Balance of every account at the end of each month (12 months up to
+        now by default)."""
+        months = self._range(first, last, DEFAULT_SUMMARY_MONTHS)
+        with self._uow as uow:
+            entries = uow.transactions.balance_history(month_end(months.last))
+            return monthly_balances(entries, months.first, months.last)
+
+    def category_totals(
+        self,
+        *,
+        first: date | None = None,
+        last: date | None = None,
+        account_id: int | None = None,
+        kind: FlowKind = FlowKind.EXPENSE,
+        grouping: CategoryGrouping = CategoryGrouping.CATEGORY,
+    ) -> list[CategoryTotal]:
+        """Income or expenses per category (the current month by default)."""
+        months = self._range(first, last, 1)
+        with self._uow as uow:
+            entries, tree = self._load(uow, months, account_id)
+            return category_totals(entries, tree, kind=kind, grouping=grouping)
+
+    def category_trends(
+        self,
+        *,
+        first: date | None = None,
+        last: date | None = None,
+        account_id: int | None = None,
+        kind: FlowKind = FlowKind.EXPENSE,
+        grouping: CategoryGrouping = CategoryGrouping.TOP,
+    ) -> list[CategoryTrend]:
+        """Monthly income or expenses per category (6 months up to now by
+        default)."""
+        months = self._range(first, last, DEFAULT_TREND_MONTHS)
+        with self._uow as uow:
+            entries, tree = self._load(uow, months, account_id)
+            return category_trends(
+                entries, tree, months.first, months.last, kind=kind, grouping=grouping
+            )
 
     def _range(
         self, first: date | None, last: date | None, default_months: int
@@ -74,72 +132,3 @@ class _Report:
             months.first, month_end(months.last), account_id=account_id
         )
         return list(entries), CategoryTree(uow.categories.list_all())
-
-
-class GetMonthlySummary(_Report):
-    """Income, expenses and net per month (12 months up to now by default)."""
-
-    def execute(
-        self,
-        *,
-        first: date | None = None,
-        last: date | None = None,
-        account_id: int | None = None,
-    ) -> list[MonthSummary]:
-        months = self._range(first, last, DEFAULT_SUMMARY_MONTHS)
-        with self._uow as uow:
-            entries = uow.transactions.ledger(
-                months.first, month_end(months.last), account_id=account_id
-            )
-            return monthly_summary(entries, months.first, months.last)
-
-
-class GetMonthlyBalances(_Report):
-    """Balance of every account at the end of each month (12 months up to now
-    by default)."""
-
-    def execute(
-        self, *, first: date | None = None, last: date | None = None
-    ) -> list[MonthBalance]:
-        months = self._range(first, last, DEFAULT_SUMMARY_MONTHS)
-        with self._uow as uow:
-            entries = uow.transactions.balance_history(month_end(months.last))
-            return monthly_balances(entries, months.first, months.last)
-
-
-class GetCategoryTotals(_Report):
-    """Income or expenses per category (the current month by default)."""
-
-    def execute(
-        self,
-        *,
-        first: date | None = None,
-        last: date | None = None,
-        account_id: int | None = None,
-        kind: FlowKind = FlowKind.EXPENSE,
-        grouping: CategoryGrouping = CategoryGrouping.CATEGORY,
-    ) -> list[CategoryTotal]:
-        months = self._range(first, last, 1)
-        with self._uow as uow:
-            entries, tree = self._load(uow, months, account_id)
-            return category_totals(entries, tree, kind=kind, grouping=grouping)
-
-
-class GetCategoryTrends(_Report):
-    """Monthly income or expenses per category (6 months up to now by default)."""
-
-    def execute(
-        self,
-        *,
-        first: date | None = None,
-        last: date | None = None,
-        account_id: int | None = None,
-        kind: FlowKind = FlowKind.EXPENSE,
-        grouping: CategoryGrouping = CategoryGrouping.TOP,
-    ) -> list[CategoryTrend]:
-        months = self._range(first, last, DEFAULT_TREND_MONTHS)
-        with self._uow as uow:
-            entries, tree = self._load(uow, months, account_id)
-            return category_trends(
-                entries, tree, months.first, months.last, kind=kind, grouping=grouping
-            )

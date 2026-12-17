@@ -12,18 +12,13 @@ from bank_poc.application.errors import (
     TransactionNotFoundError,
 )
 from bank_poc.application.ports.classifier import Suggestion
-from bank_poc.application.use_cases.categorize_transactions import (
+from bank_poc.application.use_cases.categories import CategoryUseCases
+from bank_poc.application.use_cases.categorization import (
     CategorizationResult,
-    CategorizeTransactions,
-)
-from bank_poc.application.use_cases.review_categories import (
-    ConfirmCategory,
-    CorrectCategory,
-    ListCategories,
-    ListReviewQueue,
+    CategorizationUseCases,
     NewRule,
 )
-from bank_poc.application.use_cases.sync_accounts import SyncAccounts
+from bank_poc.application.use_cases.synchronization import SyncUseCases
 from bank_poc.domain.banking import Account, Transaction
 from bank_poc.domain.categories import (
     Category,
@@ -81,9 +76,9 @@ def categorizer(
     uow: InMemoryUnitOfWork,
     classifier: FakeClassifier | None = None,
     **kwargs: Any,
-) -> CategorizeTransactions:
+) -> CategorizationUseCases:
     kwargs.setdefault("confidence_threshold", THRESHOLD)
-    return CategorizeTransactions(uow, classifier, **kwargs)
+    return CategorizationUseCases(uow, classifier, **kwargs)
 
 
 def assignment_of(
@@ -108,7 +103,7 @@ def test_rules_categorize_every_uncategorized_transaction(
     salary = uow.add_transaction(account, "NÓMINA DICIEMBRE", "2000.00")
     other = uow.add_transaction(account, "BIZUM A JUAN")
 
-    result = categorizer(uow).execute()
+    result = categorizer(uow).categorize()
 
     assert result == CategorizationResult(by_rules=2)
     by_rule = assignment_of(uow, market)
@@ -135,7 +130,7 @@ def test_existing_categories_are_kept(
     )
     uow.store.commit()
 
-    result = categorizer(uow).execute()
+    result = categorizer(uow).categorize()
 
     assert result.by_rules == 0
     kept = assignment_of(uow, transaction)
@@ -158,7 +153,7 @@ def test_ai_classifies_what_no_rule_matched(
         }
     )
 
-    result = categorizer(uow, classifier).execute()
+    result = categorizer(uow, classifier).categorize()
 
     assert result == CategorizationResult(by_rules=1, by_ai=2, pending_review=1)
     [call] = classifier.calls
@@ -195,7 +190,7 @@ def test_ai_items_are_redacted(
     )
     classifier = FakeClassifier()
 
-    categorizer(uow, classifier, redact_terms=["Juan Pérez"]).execute()
+    categorizer(uow, classifier, redact_terms=["Juan Pérez"]).categorize()
 
     [item] = classifier.calls[0]["items"]
     assert item.description == "TRANSFERENCIA DE [TITULAR] [IBAN]"
@@ -216,7 +211,7 @@ def test_ai_is_sent_in_batches_with_local_refs(
         answers={f"TX {day}": (categories["market"].id, "0.9") for day in range(1, 6)}
     )
 
-    result = categorizer(uow, classifier, batch_size=2).execute()
+    result = categorizer(uow, classifier, batch_size=2).categorize()
 
     assert result.by_ai == 5
     assert [described(c) for c in classifier.calls] == [
@@ -247,7 +242,7 @@ def test_invalid_suggestions_are_ignored(
         ],
     )
 
-    result = categorizer(uow, classifier).execute()
+    result = categorizer(uow, classifier).categorize()
 
     assert result.by_ai == 1
     kept = assignment_of(uow, first)
@@ -266,7 +261,7 @@ def test_classifier_error_stops_and_keeps_previous_batches(
         fail_on_call=1,
     )
 
-    result = categorizer(uow, classifier, batch_size=1).execute()
+    result = categorizer(uow, classifier, batch_size=1).categorize()
 
     assert result == CategorizationResult(
         by_ai=1, pending_review=1, ai_error="model unavailable"
@@ -285,9 +280,9 @@ def test_ai_ids_and_limit_restrict_the_ai(
     ]
     classifier = FakeClassifier()
 
-    categorizer(uow, classifier).execute(ai_ids=[t.id for t in new], ai_limit=2)
-    categorizer(uow, classifier).execute(ai_ids=[])
-    categorizer(uow, classifier).execute(ai_limit=1)
+    categorizer(uow, classifier).categorize(ai_ids=[t.id for t in new], ai_limit=2)
+    categorizer(uow, classifier).categorize(ai_ids=[])
+    categorizer(uow, classifier).categorize(ai_limit=1)
 
     assert [described(c) for c in classifier.calls] == [
         ["NEW 3", "NEW 2"],
@@ -303,13 +298,13 @@ def test_rules_still_run_without_ai(
     uow.add_transaction(account, "OTRO")
     classifier = FakeClassifier()
 
-    disabled = categorizer(uow, classifier).execute(use_ai=False)
+    disabled = categorizer(uow, classifier).categorize(use_ai=False)
     no_classifier = categorizer(uow)
 
     assert disabled == CategorizationResult(by_rules=1)
     assert classifier.calls == []
     assert not no_classifier.ai_enabled
-    assert no_classifier.execute() == CategorizationResult()
+    assert no_classifier.categorize() == CategorizationResult()
 
 
 def test_nothing_pending_skips_the_classifier(
@@ -317,7 +312,7 @@ def test_nothing_pending_skips_the_classifier(
 ) -> None:
     classifier = FakeClassifier()
 
-    assert categorizer(uow, classifier).execute() == CategorizationResult()
+    assert categorizer(uow, classifier).categorize() == CategorizationResult()
     assert classifier.calls == []
 
 
@@ -344,7 +339,7 @@ def test_examples_are_recent_confirmed_redacted_and_unique(
     uow.add_transaction(account, "PENDING")
     classifier = FakeClassifier()
 
-    categorizer(uow, classifier, redact_terms=["Ana"], example_count=2).execute()
+    categorizer(uow, classifier, redact_terms=["Ana"], example_count=2).categorize()
 
     examples = classifier.calls[0]["examples"]
     assert [(e.description, e.category_id) for e in examples] == [
@@ -365,7 +360,7 @@ def test_examples_can_be_disabled(
     uow.add_transaction(account, "PENDING")
     classifier = FakeClassifier()
 
-    categorizer(uow, classifier, example_count=0).execute()
+    categorizer(uow, classifier, example_count=0).categorize()
 
     assert classifier.calls[0]["examples"] == []
 
@@ -378,7 +373,7 @@ class RecordingCategorizer:
         self.calls: list[dict[str, Any]] = []
         self.error = error
 
-    def execute(self, **kwargs: Any) -> CategorizationResult:
+    def categorize(self, **kwargs: Any) -> CategorizationResult:
         self.calls.append(kwargs)
         if self.error is not None:
             raise self.error
@@ -393,13 +388,13 @@ def run_sync(
         make_record("1", "-12.50"),
         make_record("2", "1500.00"),
     ]
-    SyncAccounts(
+    SyncUseCases(
         uow,
         gateway,
         overlap_days=7,
         categorizer=categorizer,  # type: ignore[arg-type]
         clock=lambda: NOW,
-    ).execute()
+    ).sync()
     return uow.store.all(Transaction)
 
 
@@ -448,7 +443,7 @@ def suggest(
 def test_list_categories_sorted_by_path(
     uow: InMemoryUnitOfWork, categories: dict[str, Category]
 ) -> None:
-    paths = [c.path for c in ListCategories(uow).execute()]
+    paths = [c.path for c in CategoryUseCases(uow).list_all()]
 
     assert paths == [
         "Alimentación",
@@ -473,10 +468,10 @@ def test_review_queue_lists_low_confidence_newest_first(
     suggest(uow, sure, market, "0.8")
     suggest(uow, confirmed, market, "0.1").confirm()
     uow.store.commit()
-    queue = ListReviewQueue(uow, confidence_threshold=THRESHOLD)
+    review = categorizer(uow)
 
-    first = queue.execute(limit=2)
-    second = queue.execute(limit=2, offset=2)
+    first = review.review_queue(limit=2)
+    second = review.review_queue(limit=2, offset=2)
 
     assert first.total == second.total == 3
     assert [i.description for i in first.items] == ["PDNG", "NEW"]
@@ -500,7 +495,7 @@ def test_confirm_category(
     transaction = uow.add_transaction(account, "TPV")
     suggest(uow, transaction, categories["market"], "0.5")
 
-    result = ConfirmCategory(uow).execute(transaction.id)
+    result = categorizer(uow).confirm(transaction.id)
 
     assert result.confirmed
     assert result.source == CategorySource.AI
@@ -514,9 +509,9 @@ def test_confirm_errors(uow: InMemoryUnitOfWork, account: Account) -> None:
     transaction = uow.add_transaction(account, "TPV")
 
     with pytest.raises(TransactionNotFoundError):
-        ConfirmCategory(uow).execute(999)
+        categorizer(uow).confirm(999)
     with pytest.raises(NotCategorizedError):
-        ConfirmCategory(uow).execute(transaction.id)
+        categorizer(uow).confirm(transaction.id)
 
 
 def test_correct_uncategorized_transaction(
@@ -524,7 +519,7 @@ def test_correct_uncategorized_transaction(
 ) -> None:
     transaction = uow.add_transaction(account, "TPV")
 
-    result = CorrectCategory(uow).execute(transaction.id, categories["market"].id)
+    result = categorizer(uow).correct(transaction.id, categories["market"].id)
 
     assert result.rule_id is None
     assert result.applied_count == 0
@@ -543,7 +538,7 @@ def test_correct_suggestion(
     transaction = uow.add_transaction(account, "TPV")
     suggest(uow, transaction, categories["market"], "0.5")
 
-    result = CorrectCategory(uow).execute(transaction.id, categories["restaurant"].id)
+    result = categorizer(uow).correct(transaction.id, categories["restaurant"].id)
 
     assert result.assignment.category_id == categories["restaurant"].id
     assert result.assignment.source == CategorySource.MANUAL
@@ -568,7 +563,7 @@ def test_correct_with_rule_applies_it(
     unrelated = uow.add_transaction(account, "LIDL")
     uow.store.commit()
 
-    result = CorrectCategory(uow).execute(
+    result = categorizer(uow).correct(
         target.id, restaurant.id, rule=NewRule("bar paco", priority=50)
     )
 
@@ -601,14 +596,14 @@ def test_correct_errors(
     uow: InMemoryUnitOfWork, account: Account, categories: dict[str, Category]
 ) -> None:
     transaction = uow.add_transaction(account, "TPV")
-    correct = CorrectCategory(uow)
+    review = categorizer(uow)
 
     with pytest.raises(TransactionNotFoundError):
-        correct.execute(999, categories["market"].id)
+        review.correct(999, categories["market"].id)
     with pytest.raises(CategoryNotFoundError):
-        correct.execute(transaction.id, 999)
+        review.correct(transaction.id, 999)
     with pytest.raises(InvalidRuleError):
-        correct.execute(
+        review.correct(
             transaction.id,
             categories["market"].id,
             rule=NewRule("(", match_type=RuleMatchType.REGEX),

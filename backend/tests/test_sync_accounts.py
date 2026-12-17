@@ -5,8 +5,9 @@ import pytest
 
 from bank_poc.application.errors import SyncAlreadyRunningError
 from bank_poc.application.services import upsert_transactions
-from bank_poc.application.use_cases import sync_accounts as sync_module
-from bank_poc.application.use_cases.sync_accounts import CheckSyncCatchUp, SyncAccounts
+from bank_poc.application.use_cases import synchronization as sync_module
+from bank_poc.application.use_cases.accounts import AccountUseCases
+from bank_poc.application.use_cases.synchronization import SyncUseCases
 from bank_poc.domain.banking import (
     Account,
     BankSessionStatus,
@@ -37,8 +38,8 @@ def gateway() -> FakeGateway:
 
 def sync(
     uow: InMemoryUnitOfWork, gateway: FakeGateway, *, overlap_days: int = 7
-) -> SyncAccounts:
-    return SyncAccounts(uow, gateway, overlap_days=overlap_days, clock=lambda: NOW)
+) -> SyncUseCases:
+    return SyncUseCases(uow, gateway, overlap_days=overlap_days, clock=lambda: NOW)
 
 
 def transactions_of(uow: InMemoryUnitOfWork, account: Account) -> list[Transaction]:
@@ -59,7 +60,7 @@ def test_first_sync_fetches_full_history(
         make_record("3", "-3.20", status="PDNG", booking_date=None),
     ]
 
-    [result] = sync(uow, gateway).execute()
+    [result] = sync(uow, gateway).sync()
 
     assert result.status == SyncStatus.SUCCESS
     assert (result.fetched_count, result.inserted_count) == (3, 3)
@@ -88,9 +89,9 @@ def test_resync_is_incremental_and_idempotent(
         make_record("1", "-10", booking_date=date(2026, 11, 20)),
         make_record("2", "-20"),
     ]
-    sync(uow, gateway).execute()
+    sync(uow, gateway).sync()
 
-    [result] = sync(uow, gateway).execute()
+    [result] = sync(uow, gateway).sync()
 
     assert (result.fetched_count, result.inserted_count) == (2, 0)
     assert len(transactions_of(uow, account)) == 2
@@ -105,8 +106,8 @@ def test_date_overlap_uses_last_booked_date(
         make_record("1", "-1", booking_date=date(2026, 10, 1)),
         make_record("P", "-1", status="PDNG", booking_date=date(2026, 12, 15)),
     ]
-    sync(uow, gateway, overlap_days=3).execute()
-    sync(uow, gateway, overlap_days=3).execute()
+    sync(uow, gateway, overlap_days=3).sync()
+    sync(uow, gateway, overlap_days=3).sync()
 
     assert gateway.transaction_calls[1] == ("uid-main", date(2026, 9, 28))
 
@@ -116,10 +117,10 @@ def test_pending_transaction_becomes_booked(
 ) -> None:
     account = uow.add_account()
     gateway.transactions["uid-main"] = [make_record("1", "-9.99", status="PDNG")]
-    sync(uow, gateway).execute()
+    sync(uow, gateway).sync()
 
     gateway.transactions["uid-main"] = [make_record("1", "-9.99")]
-    [result] = sync(uow, gateway).execute()
+    [result] = sync(uow, gateway).sync()
 
     assert result.inserted_count == 0
     assert [t.status for t in transactions_of(uow, account)] == [
@@ -135,11 +136,11 @@ def test_stale_pending_transactions_are_removed(
         make_record("1", "-10"),
         make_record("P", "-5", status="PDNG", booking_date=None),
     ]
-    sync(uow, gateway).execute()
+    sync(uow, gateway).sync()
 
     # The pending card payment was booked under a new reference
     gateway.transactions["uid-main"] = [make_record("1", "-10"), make_record("2", "-5")]
-    sync(uow, gateway).execute()
+    sync(uow, gateway).sync()
 
     assert [t.entry_reference for t in transactions_of(uow, account)] == ["1", "2"]
 
@@ -154,7 +155,7 @@ def test_cancelled_and_rejected_transactions_are_skipped(
         make_record("3", "-3", status="RJCT"),
     ]
 
-    [result] = sync(uow, gateway).execute()
+    [result] = sync(uow, gateway).sync()
 
     assert (result.fetched_count, result.inserted_count) == (3, 1)
 
@@ -164,7 +165,7 @@ def test_expired_consent_fails_without_calling_the_bank(
 ) -> None:
     account = uow.add_account(valid_until=NOW - timedelta(minutes=1))
 
-    [result] = sync(uow, gateway).execute()
+    [result] = sync(uow, gateway).sync()
 
     assert result.status == SyncStatus.FAILED
     assert result.error is not None and "expired" in result.error
@@ -186,7 +187,7 @@ def test_lost_consent_is_invalidated(
     account = uow.add_account()
     gateway.error = FakeGatewayError("Session gone", consent_lost=True, revoked=revoked)
 
-    [result] = sync(uow, gateway).execute()
+    [result] = sync(uow, gateway).sync()
 
     assert result.status == SyncStatus.FAILED
     assert result.error == "Session gone"
@@ -203,7 +204,7 @@ def test_failed_sync_keeps_no_partial_data(
         FakeGatewayError("WRONG_CONTINUATION_KEY"),
     ]
 
-    [result] = sync(uow, gateway).execute()
+    [result] = sync(uow, gateway).sync()
 
     assert result.status == SyncStatus.FAILED
     assert result.error == "WRONG_CONTINUATION_KEY"
@@ -220,7 +221,7 @@ def test_unexpected_errors_are_recorded(
     uow.add_account()
     gateway.transactions["uid-main"] = [ValueError("boom")]
 
-    [result] = sync(uow, gateway).execute()
+    [result] = sync(uow, gateway).sync()
 
     assert (result.status, result.error) == (SyncStatus.FAILED, "boom")
 
@@ -234,7 +235,7 @@ def test_only_accounts_with_active_consent_are_synced(
     )
     gateway.transactions["uid-main"] = [make_record("1", "-1")]
 
-    results = sync(uow, gateway).execute()
+    results = sync(uow, gateway).sync()
 
     assert [(r.account_id, r.status, r.inserted_count) for r in results] == [
         (main.id, SyncStatus.SUCCESS, 1)
@@ -244,7 +245,7 @@ def test_only_accounts_with_active_consent_are_synced(
 
 def test_sync_requires_a_consent(uow: InMemoryUnitOfWork, gateway: FakeGateway) -> None:
     with pytest.raises(ConsentRequiredError):
-        sync(uow, gateway).execute()
+        sync(uow, gateway).sync()
     with pytest.raises(ConsentRequiredError):
         sync(uow, gateway).ensure_can_start()
 
@@ -260,20 +261,20 @@ def test_only_one_sync_at_a_time(uow: InMemoryUnitOfWork, gateway: FakeGateway) 
     with sync_module._sync_lock:  # pyright: ignore[reportPrivateUsage]
         assert use_case.is_running()
         with pytest.raises(SyncAlreadyRunningError):
-            use_case.execute()
+            use_case.sync()
         with pytest.raises(SyncAlreadyRunningError):
             use_case.ensure_can_start()
-        use_case.run_in_background()
+        use_case.sync_in_background()
 
     assert not use_case.is_running()
     assert uow.store.all(SyncRun) == []
     use_case.ensure_can_start()
 
 
-def test_run_in_background_never_raises(
+def test_sync_in_background_never_raises(
     uow: InMemoryUnitOfWork, gateway: FakeGateway, caplog: pytest.LogCaptureFixture
 ) -> None:
-    sync(uow, gateway).run_in_background()
+    sync(uow, gateway).sync_in_background()
 
     assert "Synchronization skipped" in caplog.text
 
@@ -325,4 +326,9 @@ def test_check_sync_catch_up(
         uow.sync_runs.add(failed)
         uow.store.commit()
 
-    assert CheckSyncCatchUp(uow, clock=lambda: NOW).execute() is expected
+    assert (
+        AccountUseCases(
+            uow, consent_warning_days=7, clock=lambda: NOW
+        ).needs_sync_catch_up()
+        is expected
+    )

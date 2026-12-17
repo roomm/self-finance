@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from bank_poc.api.deps import get_bank_gateway, get_session_factory
-from bank_poc.application.use_cases import sync_accounts as sync_module
+from bank_poc.application.use_cases import synchronization as sync_module
 from bank_poc.config import Settings, get_settings
 from bank_poc.domain.banking import (
     Account,

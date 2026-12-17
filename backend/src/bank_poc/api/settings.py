@@ -6,12 +6,11 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from bank_poc.api.deps import (
+    AISettingsDep,
     ClassifierCacheDep,
     ClassifierDep,
     EffectiveSettingsDep,
-    GetAISettingsDep,
     SettingsDep,
-    UpdateAISettingsDep,
 )
 from bank_poc.application.use_cases.ai_settings import AISettingsInput
 from bank_poc.composition import apply_ai_settings
@@ -66,22 +65,22 @@ def _out(settings: Settings, overrides: AISettings, ai_enabled: bool) -> AISetti
 
 @router.get("/ai")
 def get_ai_settings(
-    get: GetAISettingsDep,
+    ai_settings: AISettingsDep,
     effective: EffectiveSettingsDep,
     classifier: ClassifierDep,
 ) -> AISettingsOut:
-    return _out(effective, get.execute(), classifier is not None)
+    return _out(effective, ai_settings.get(), classifier is not None)
 
 
 @router.put("/ai")
 def update_ai_settings(
     body: AISettingsOverrides,
-    update: UpdateAISettingsDep,
+    ai_settings: AISettingsDep,
     settings: SettingsDep,
     classifiers: ClassifierCacheDep,
 ) -> AISettingsOut:
     """Replace the overrides; the next sync and categorization use them."""
-    saved = update.execute(
+    saved = ai_settings.update(
         AISettingsInput(
             llm_provider=body.llm_provider,
             openrouter_model=body.openrouter_model,

@@ -9,17 +9,14 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 
 from bank_poc.api.deps import (
-    CompleteBankAuthorizationDep,
-    GetBankStatusDep,
-    ListBanksDep,
+    AccountsDep,
+    BankConnectionDep,
     SettingsDep,
-    StartBankAuthorizationDep,
-    SyncAccountsDep,
-    UpdateAccountDep,
+    SyncDep,
 )
 from bank_poc.application.errors import BankNotFoundError
 from bank_poc.application.ports.bank_gateway import BankGatewayError
-from bank_poc.application.use_cases.manage_accounts import AccountInput
+from bank_poc.application.use_cases.accounts import AccountInput
 from bank_poc.domain.banking import BankSessionStatus, SyncStatus
 from bank_poc.domain.errors import AuthorizationError
 
@@ -80,20 +77,18 @@ class BankStatus(BaseModel):
 
 
 @router.get("/aspsps")
-def list_aspsps(list_banks: ListBanksDep, country: str = "ES") -> list[AspspOut]:
+def list_aspsps(bank: BankConnectionDep, country: str = "ES") -> list[AspspOut]:
     try:
-        banks = list_banks.execute(country)
+        banks = bank.list_banks(country)
     except BankGatewayError as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
     return [AspspOut.model_validate(bank, from_attributes=True) for bank in banks]
 
 
 @router.post("/auth")
-def start_auth(
-    body: AuthRequest, start_authorization: StartBankAuthorizationDep
-) -> AuthResponse:
+def start_auth(body: AuthRequest, bank: BankConnectionDep) -> AuthResponse:
     try:
-        url = start_authorization.execute(
+        url = bank.start_authorization(
             aspsp_name=body.aspsp_name, aspsp_country=body.aspsp_country
         )
     except BankNotFoundError as exc:
@@ -105,8 +100,8 @@ def start_auth(
 
 @router.get("/callback", status_code=status.HTTP_303_SEE_OTHER)
 def auth_callback(
-    complete_authorization: CompleteBankAuthorizationDep,
-    sync_accounts: SyncAccountsDep,
+    bank: BankConnectionDep,
+    sync: SyncDep,
     settings: SettingsDep,
     background: BackgroundTasks,
     code: str | None = None,
@@ -120,27 +115,27 @@ def auth_callback(
     if error or not code or not state:
         return redirect(bank="error", reason=error or "missing_code")
     try:
-        complete_authorization.execute(state=state, code=code)
+        bank.complete_authorization(state=state, code=code)
     except AuthorizationError as exc:
         return redirect(bank="error", reason=exc.reason)
     except BankGatewayError as exc:
         logger.warning("Bank session creation failed: %s", exc)
         return redirect(bank="error", reason="bank_error")
 
-    background.add_task(sync_accounts.run_in_background)
+    background.add_task(sync.sync_in_background)
     return redirect(bank="connected")
 
 
 @router.get("/status")
-def bank_status(get_status: GetBankStatusDep) -> BankStatus:
-    return BankStatus.model_validate(get_status.execute(), from_attributes=True)
+def bank_status(accounts: AccountsDep) -> BankStatus:
+    return BankStatus.model_validate(accounts.bank_status(), from_attributes=True)
 
 
 @router.put("/accounts/{account_id}")
 def update_account(
-    account_id: int, body: AccountUpdate, update: UpdateAccountDep
+    account_id: int, body: AccountUpdate, accounts: AccountsDep
 ) -> AccountOut:
     """Ignored accounts are still synced and listed in the transactions, but
     left out of the dashboard and the budgets."""
-    account = update.execute(account_id, AccountInput(ignored=body.ignored))
+    account = accounts.update_account(account_id, AccountInput(ignored=body.ignored))
     return AccountOut.model_validate(account, from_attributes=True)

@@ -33,27 +33,21 @@ class ImportedTransactions:
     stats: UpsertStats
 
 
-class ImportBankSession:
+class BankImportUseCases:
     def __init__(self, uow: UnitOfWork, *, clock: Clock = utc_now) -> None:
         self._uow = uow
         self._clock = clock
 
-    def execute(self, session: AuthorizedSession) -> ImportedSession:
+    def import_session(self, session: AuthorizedSession) -> ImportedSession:
         with self._uow as uow:
             bank_session = save_authorized_session(uow, session, self._clock())
             uow.commit()
             return ImportedSession(bank_session.status, len(session.accounts))
 
-
-class ImportTransactions:
-    """Upsert transactions of one account (stale pending ones are kept)."""
-
-    def __init__(self, uow: UnitOfWork) -> None:
-        self._uow = uow
-
-    def execute(
+    def import_transactions(
         self, records: Sequence[BankTransactionRecord], *, account_uid: str | None
     ) -> ImportedTransactions:
+        """Upsert transactions of one account (stale pending ones are kept)."""
         with self._uow as uow:
             account = self._find_account(uow, records, account_uid)
             stats = upsert_transactions(uow, account, records)

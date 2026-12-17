@@ -24,36 +24,20 @@ class GoalView:
     progress: GoalProgress
 
 
-def _goal(uow: UnitOfWork, goal_id: int) -> Goal:
-    goal = uow.goals.get(goal_id)
-    if goal is None:
-        raise GoalNotFoundError(f"Goal {goal_id} not found")
-    return goal
-
-
-class _GoalUseCase:
+class GoalUseCases:
     def __init__(self, uow: UnitOfWork, *, today: Today) -> None:
         self._uow = uow
         self._today = today
 
-    def _view(self, goal: Goal) -> GoalView:
-        return GoalView(goal, goal.progress(self._today()))
-
-
-class ListGoals(_GoalUseCase):
-    def execute(self) -> list[GoalView]:
+    def list_all(self) -> list[GoalView]:
         with self._uow as uow:
             return [self._view(goal) for goal in uow.goals.list_all()]
 
-
-class GetGoal(_GoalUseCase):
-    def execute(self, goal_id: int) -> GoalView:
+    def get(self, goal_id: int) -> GoalView:
         with self._uow as uow:
-            return self._view(_goal(uow, goal_id))
+            return self._view(self._goal(uow, goal_id))
 
-
-class CreateGoal(_GoalUseCase):
-    def execute(self, data: GoalInput) -> GoalView:
+    def create(self, data: GoalInput) -> GoalView:
         with self._uow as uow:
             goal = Goal.create(
                 name=data.name,
@@ -65,11 +49,9 @@ class CreateGoal(_GoalUseCase):
             uow.commit()
             return self._view(goal)
 
-
-class UpdateGoal(_GoalUseCase):
-    def execute(self, goal_id: int, data: GoalInput) -> GoalView:
+    def update(self, goal_id: int, data: GoalInput) -> GoalView:
         with self._uow as uow:
-            goal = _goal(uow, goal_id)
+            goal = self._goal(uow, goal_id)
             goal.update(
                 name=data.name,
                 target_amount=data.target_amount,
@@ -79,23 +61,25 @@ class UpdateGoal(_GoalUseCase):
             uow.commit()
             return self._view(goal)
 
-
-class ContributeToGoal(_GoalUseCase):
-    """Add to the saved amount (a negative amount withdraws)."""
-
-    def execute(self, goal_id: int, amount: Decimal) -> GoalView:
+    def contribute(self, goal_id: int, amount: Decimal) -> GoalView:
+        """Add to the saved amount (a negative amount withdraws)."""
         with self._uow as uow:
-            goal = _goal(uow, goal_id)
+            goal = self._goal(uow, goal_id)
             goal.contribute(amount)
             uow.commit()
             return self._view(goal)
 
-
-class DeleteGoal:
-    def __init__(self, uow: UnitOfWork) -> None:
-        self._uow = uow
-
-    def execute(self, goal_id: int) -> None:
+    def delete(self, goal_id: int) -> None:
         with self._uow as uow:
-            uow.goals.delete(_goal(uow, goal_id))
+            uow.goals.delete(self._goal(uow, goal_id))
             uow.commit()
+
+    def _view(self, goal: Goal) -> GoalView:
+        return GoalView(goal, goal.progress(self._today()))
+
+    @staticmethod
+    def _goal(uow: UnitOfWork, goal_id: int) -> Goal:
+        goal = uow.goals.get(goal_id)
+        if goal is None:
+            raise GoalNotFoundError(f"Goal {goal_id} not found")
+        return goal

@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from bank_poc.application.use_cases.sync_accounts import SyncAccounts
+from bank_poc.application.use_cases.synchronization import SyncUseCases
 from bank_poc.domain.banking import (
     Account,
     BankSession,
@@ -52,8 +52,8 @@ def create_account(
 @pytest.fixture
 def sync(
     session_factory: sessionmaker[Session], bank_client: EnableBankingClient
-) -> SyncAccounts:
-    return SyncAccounts(
+) -> SyncUseCases:
+    return SyncUseCases(
         SqlAlchemyUnitOfWork(session_factory),
         EnableBankingGateway(bank_client),
         overlap_days=7,
@@ -66,7 +66,7 @@ def transaction_count(session_factory: sessionmaker[Session]) -> int:
 
 
 def test_sync_paginates_and_is_incremental(
-    sync: SyncAccounts,
+    sync: SyncUseCases,
     fake_bank: FakeBank,
     session_factory: sessionmaker[Session],
 ) -> None:
@@ -77,8 +77,8 @@ def test_sync_paginates_and_is_incremental(
         [make_tx("2", "3.20", status="PDNG", booking_date=None)],
     ]
 
-    [first] = sync.execute()
-    [second] = sync.execute()
+    [first] = sync.sync()
+    [second] = sync.sync()
 
     assert (first.status, first.fetched_count, first.inserted_count) == (
         SyncStatus.SUCCESS,
@@ -100,7 +100,7 @@ def test_sync_paginates_and_is_incremental(
 
 
 def test_failed_page_rolls_back_the_account(
-    sync: SyncAccounts,
+    sync: SyncUseCases,
     fake_bank: FakeBank,
     session_factory: sessionmaker[Session],
 ) -> None:
@@ -108,7 +108,7 @@ def test_failed_page_rolls_back_the_account(
     fake_bank.pages["uid-main"] = [[make_tx("1", "1.00")], [make_tx("2", "2.00")]]
     fake_bank.page_errors[1] = "WRONG_CONTINUATION_KEY"
 
-    [result] = sync.execute()
+    [result] = sync.sync()
 
     assert result.status == SyncStatus.FAILED
     assert result.error is not None and "WRONG_CONTINUATION_KEY" in result.error
@@ -128,7 +128,7 @@ def test_failed_page_rolls_back_the_account(
     ],
 )
 def test_bank_session_errors_invalidate_the_consent(
-    sync: SyncAccounts,
+    sync: SyncUseCases,
     fake_bank: FakeBank,
     session_factory: sessionmaker[Session],
     error: str,
@@ -137,7 +137,7 @@ def test_bank_session_errors_invalidate_the_consent(
     create_account(session_factory)
     fake_bank.fail(401, error)
 
-    [result] = sync.execute()
+    [result] = sync.sync()
 
     assert result.status == SyncStatus.FAILED
     assert result.error is not None and error in result.error

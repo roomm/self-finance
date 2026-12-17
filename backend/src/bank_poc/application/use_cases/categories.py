@@ -27,72 +27,38 @@ class DeletedCategory:
     moved_rules: int
 
 
-def _parent(tree: CategoryTree, parent_id: int | None) -> Category | None:
-    if parent_id is None:
-        return None
-    parent = tree.get(parent_id)
-    if parent is None:
-        raise InvalidInputError(f"Parent category {parent_id} not found")
-    return parent
-
-
-def _check_unique(
-    tree: CategoryTree,
-    name: str,
-    parent: Category | None,
-    exclude: Category | None = None,
-) -> None:
-    if tree.find_sibling(name, parent, exclude=exclude) is not None:
-        where = f"under {parent.path}" if parent is not None else "at the top level"
-        raise DuplicateError(f"A category named {name!r} already exists {where}")
-
-
-def get_category(tree: CategoryTree, category_id: int) -> Category:
-    category = tree.get(category_id)
-    if category is None:
-        raise CategoryNotFoundError(f"Category {category_id} not found")
-    return category
-
-
-class GetCategory:
+class CategoryUseCases:
     def __init__(self, uow: UnitOfWork) -> None:
         self._uow = uow
 
-    def execute(self, category_id: int) -> Category:
+    def list_all(self) -> list[Category]:
         with self._uow as uow:
-            return get_category(CategoryTree(uow.categories.list_all()), category_id)
+            return sorted(uow.categories.list_all(), key=lambda c: c.path)
 
+    def get(self, category_id: int) -> Category:
+        with self._uow as uow:
+            return self._category(CategoryTree(uow.categories.list_all()), category_id)
 
-class CreateCategory:
-    def __init__(self, uow: UnitOfWork) -> None:
-        self._uow = uow
-
-    def execute(self, changes: CategoryChanges) -> Category:
+    def create(self, changes: CategoryChanges) -> Category:
         with self._uow as uow:
             tree = CategoryTree(uow.categories.list_all())
-            parent = _parent(tree, changes.parent_id)
+            parent = self._parent(tree, changes.parent_id)
             category = Category.create(changes.name, kind=changes.kind, parent=parent)
-            _check_unique(tree, category.name, parent)
+            self._check_unique(tree, category.name, parent)
             uow.categories.add(category)
             uow.commit()
             return category
 
+    def update(self, category_id: int, changes: CategoryChanges) -> Category:
+        """Rename, move or change the kind of a category.
 
-class UpdateCategory:
-    """Rename, move or change the kind of a category.
-
-    A new kind applies to its subcategories too, and must match the kind of
-    the parent. Expense categories with budgets keep their kind.
-    """
-
-    def __init__(self, uow: UnitOfWork) -> None:
-        self._uow = uow
-
-    def execute(self, category_id: int, changes: CategoryChanges) -> Category:
+        A new kind applies to its subcategories too, and must match the kind of
+        the parent. Expense categories with budgets keep their kind.
+        """
         with self._uow as uow:
             tree = CategoryTree(uow.categories.list_all())
-            category = get_category(tree, category_id)
-            parent = _parent(tree, changes.parent_id)
+            category = self._category(tree, category_id)
+            parent = self._parent(tree, changes.parent_id)
             kind = changes.kind or (parent.kind if parent else category.kind)
             if kind != category.kind:
                 subtree = tree.descendant_ids(category)
@@ -102,28 +68,22 @@ class UpdateCategory:
                         "delete them before changing the kind"
                     )
             tree.change(category, name=changes.name, kind=kind, parent=parent)
-            _check_unique(tree, category.name, parent, exclude=category)
+            self._check_unique(tree, category.name, parent, exclude=category)
             uow.commit()
             return category
 
-
-class DeleteCategory:
-    """Delete a category without subcategories, and its budgets.
-
-    A category with transactions needs another one to move them and its rules
-    to (the way each transaction was categorized is kept); otherwise its rules
-    are deleted too.
-    """
-
-    def __init__(self, uow: UnitOfWork) -> None:
-        self._uow = uow
-
-    def execute(
+    def delete(
         self, category_id: int, *, reassign_to: int | None = None
     ) -> DeletedCategory:
+        """Delete a category without subcategories, and its budgets.
+
+        A category with transactions needs another one to move them and its
+        rules to (the way each transaction was categorized is kept); otherwise
+        its rules are deleted too.
+        """
         with self._uow as uow:
             tree = CategoryTree(uow.categories.list_all())
-            category = get_category(tree, category_id)
+            category = self._category(tree, category_id)
             if tree.children(category):
                 raise CategoryInUseError(
                     f"Category {category.path!r} has subcategories: "
@@ -158,3 +118,30 @@ class DeleteCategory:
                 moved_transactions=len(assignments) if target else 0,
                 moved_rules=moved_rules,
             )
+
+    @staticmethod
+    def _category(tree: CategoryTree, category_id: int) -> Category:
+        category = tree.get(category_id)
+        if category is None:
+            raise CategoryNotFoundError(f"Category {category_id} not found")
+        return category
+
+    @staticmethod
+    def _parent(tree: CategoryTree, parent_id: int | None) -> Category | None:
+        if parent_id is None:
+            return None
+        parent = tree.get(parent_id)
+        if parent is None:
+            raise InvalidInputError(f"Parent category {parent_id} not found")
+        return parent
+
+    @staticmethod
+    def _check_unique(
+        tree: CategoryTree,
+        name: str,
+        parent: Category | None,
+        exclude: Category | None = None,
+    ) -> None:
+        if tree.find_sibling(name, parent, exclude=exclude) is not None:
+            where = f"under {parent.path}" if parent is not None else "at the top level"
+            raise DuplicateError(f"A category named {name!r} already exists {where}")

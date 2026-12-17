@@ -3,16 +3,9 @@
 from fastapi import APIRouter, Query, status
 from pydantic import BaseModel, Field
 
-from bank_poc.api.deps import (
-    CreateRuleDep,
-    DeleteRuleDep,
-    GetRuleDep,
-    ListRulesDep,
-    PreviewRuleDep,
-    UpdateRuleDep,
-)
+from bank_poc.api.deps import RulesDep
 from bank_poc.api.schemas import TransactionOut, transaction_out
-from bank_poc.application.use_cases.manage_rules import (
+from bank_poc.application.use_cases.rules import (
     RuleInput,
     RuleView,
     SavedRule,
@@ -97,16 +90,16 @@ def _input(body: CategoryRuleIn) -> RuleInput:
 
 @router.get("/rules")
 def list_rules(
-    list_all: ListRulesDep, category_id: int | None = Query(None)
+    rules: RulesDep, category_id: int | None = Query(None)
 ) -> list[CategoryRuleOut]:
     """Rules in evaluation order (priority, then age)."""
-    return [_rule_out(view) for view in list_all.execute(category_id=category_id)]
+    return [_rule_out(view) for view in rules.list_all(category_id=category_id)]
 
 
 @router.post("/rules/preview")
-def preview_rule(body: RulePreviewIn, preview: PreviewRuleDep) -> RulePreviewOut:
+def preview_rule(body: RulePreviewIn, rules: RulesDep) -> RulePreviewOut:
     """Which transactions a rule would match, without saving it."""
-    result = preview.execute(
+    result = rules.preview(
         pattern=body.pattern, field=body.field, match_type=body.match_type
     )
     return RulePreviewOut(
@@ -117,26 +110,26 @@ def preview_rule(body: RulePreviewIn, preview: PreviewRuleDep) -> RulePreviewOut
 
 
 @router.get("/rules/{rule_id}")
-def get_rule(rule_id: int, get: GetRuleDep) -> CategoryRuleOut:
-    return _rule_out(get.execute(rule_id))
+def get_rule(rule_id: int, rules: RulesDep) -> CategoryRuleOut:
+    return _rule_out(rules.get(rule_id))
 
 
 @router.post("/rules", status_code=status.HTTP_201_CREATED)
-def create_rule(body: CategoryRuleIn, create: CreateRuleDep) -> SavedCategoryRuleOut:
+def create_rule(body: CategoryRuleIn, rules: RulesDep) -> SavedCategoryRuleOut:
     """An active rule categorizes the matching transactions at once."""
-    return _saved_out(create.execute(_input(body)))
+    return _saved_out(rules.create(_input(body)))
 
 
 @router.put("/rules/{rule_id}")
 def update_rule(
-    rule_id: int, body: CategoryRuleIn, update: UpdateRuleDep
+    rule_id: int, body: CategoryRuleIn, rules: RulesDep
 ) -> SavedCategoryRuleOut:
     """An active rule is applied again; the transactions it categorized (and
     were not confirmed) follow it to its new category."""
-    return _saved_out(update.execute(rule_id, _input(body)))
+    return _saved_out(rules.update(rule_id, _input(body)))
 
 
 @router.delete("/rules/{rule_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_rule(rule_id: int, delete: DeleteRuleDep) -> None:
+def delete_rule(rule_id: int, rules: RulesDep) -> None:
     """The transactions it categorized keep their category."""
-    delete.execute(rule_id)
+    rules.delete(rule_id)

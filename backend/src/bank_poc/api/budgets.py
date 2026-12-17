@@ -6,14 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query, status
 from pydantic import BaseModel
 
-from bank_poc.api.deps import (
-    CreateBudgetDep,
-    DeleteBudgetDep,
-    GetBudgetDep,
-    GetBudgetStatusDep,
-    ListBudgetsDep,
-    UpdateBudgetDep,
-)
+from bank_poc.api.deps import BudgetsDep
 from bank_poc.api.schemas import Month
 from bank_poc.application.use_cases.budgets import BudgetInput, BudgetView
 from bank_poc.domain.budgeting import Budget, BudgetStatus
@@ -81,14 +74,14 @@ def _input(body: BudgetIn) -> BudgetInput:
 
 
 @router.get("")
-def list_budgets(list_all: ListBudgetsDep) -> list[BudgetOut]:
+def list_budgets(budgets: BudgetsDep) -> list[BudgetOut]:
     """Every budget, by category and start month."""
-    return [_view_out(view) for view in list_all.execute()]
+    return [_view_out(view) for view in budgets.list_all()]
 
 
 @router.get("/status")
 def budget_status(
-    get_status: GetBudgetStatusDep,
+    budgets: BudgetsDep,
     month: Annotated[
         Month | None, Query(description="YYYY-MM; the current one by default")
     ] = None,
@@ -96,7 +89,7 @@ def budget_status(
 ) -> MonthBudgetsOut:
     """The budgets that apply to a month and how much of each is spent (the
     category and its subcategories)."""
-    result = get_status.execute(month=month, account_id=account_id)
+    result = budgets.status(month=month, account_id=account_id)
     return MonthBudgetsOut(
         month=result.month,
         items=[
@@ -112,20 +105,20 @@ def budget_status(
 
 
 @router.get("/{budget_id}")
-def get_budget(budget_id: int, get: GetBudgetDep) -> BudgetOut:
-    return _view_out(get.execute(budget_id))
+def get_budget(budget_id: int, budgets: BudgetsDep) -> BudgetOut:
+    return _view_out(budgets.get(budget_id))
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-def create_budget(body: BudgetIn, create: CreateBudgetDep) -> BudgetOut:
-    return _view_out(create.execute(_input(body)))
+def create_budget(body: BudgetIn, budgets: BudgetsDep) -> BudgetOut:
+    return _view_out(budgets.create(_input(body)))
 
 
 @router.put("/{budget_id}")
-def update_budget(budget_id: int, body: BudgetIn, update: UpdateBudgetDep) -> BudgetOut:
-    return _view_out(update.execute(budget_id, _input(body)))
+def update_budget(budget_id: int, body: BudgetIn, budgets: BudgetsDep) -> BudgetOut:
+    return _view_out(budgets.update(budget_id, _input(body)))
 
 
 @router.delete("/{budget_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_budget(budget_id: int, delete: DeleteBudgetDep) -> None:
-    delete.execute(budget_id)
+def delete_budget(budget_id: int, budgets: BudgetsDep) -> None:
+    budgets.delete(budget_id)

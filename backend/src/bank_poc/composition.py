@@ -10,11 +10,9 @@ from bank_poc.application.clock import Today
 from bank_poc.application.ports.bank_gateway import BankGateway
 from bank_poc.application.ports.classifier import TransactionClassifier
 from bank_poc.application.ports.unit_of_work import UnitOfWork
-from bank_poc.application.use_cases.ai_settings import load_ai_settings
-from bank_poc.application.use_cases.categorize_transactions import (
-    CategorizeTransactions,
-)
-from bank_poc.application.use_cases.sync_accounts import SyncAccounts
+from bank_poc.application.use_cases.ai_settings import AISettingsUseCases
+from bank_poc.application.use_cases.categorization import CategorizationUseCases
+from bank_poc.application.use_cases.synchronization import SyncUseCases
 from bank_poc.config import Settings
 from bank_poc.domain.settings import AISettings
 from bank_poc.infrastructure.ai.classifier import LLMTransactionClassifier
@@ -39,8 +37,7 @@ def apply_ai_settings(settings: Settings, overrides: AISettings) -> Settings:
 
 
 def load_effective_settings(uow: UnitOfWork, settings: Settings) -> Settings:
-    with uow:
-        return apply_ai_settings(settings, load_ai_settings(uow))
+    return apply_ai_settings(settings, AISettingsUseCases(uow).get())
 
 
 def local_today(settings: Settings) -> Today:
@@ -90,8 +87,8 @@ def build_categorizer(
     uow: UnitOfWork,
     settings: Settings,
     classifier: TransactionClassifier | None,
-) -> CategorizeTransactions:
-    return CategorizeTransactions(
+) -> CategorizationUseCases:
+    return CategorizationUseCases(
         uow,
         classifier,
         confidence_threshold=settings.ai_confidence_threshold,
@@ -106,9 +103,9 @@ def build_sync(
     gateway: BankGateway,
     settings: Settings,
     classifier: TransactionClassifier | None,
-) -> SyncAccounts:
+) -> SyncUseCases:
     """Synchronization followed by the categorization of the new transactions."""
-    return SyncAccounts(
+    return SyncUseCases(
         uow,
         gateway,
         overlap_days=settings.sync_overlap_days,

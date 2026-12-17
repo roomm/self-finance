@@ -6,14 +6,7 @@ from decimal import Decimal
 from fastapi import APIRouter, status
 from pydantic import BaseModel, Field
 
-from bank_poc.api.deps import (
-    ContributeToGoalDep,
-    CreateGoalDep,
-    DeleteGoalDep,
-    GetGoalDep,
-    ListGoalsDep,
-    UpdateGoalDep,
-)
+from bank_poc.api.deps import GoalsDep
 from bank_poc.application.use_cases.goals import GoalInput, GoalView
 from bank_poc.domain.budgeting import GOAL_NAME_MAX_LENGTH, GoalStatus
 
@@ -74,33 +67,31 @@ def _input(body: GoalIn) -> GoalInput:
 
 
 @router.get("")
-def list_goals(list_all: ListGoalsDep) -> list[GoalOut]:
-    return [_goal_out(view) for view in list_all.execute()]
+def list_goals(goals: GoalsDep) -> list[GoalOut]:
+    return [_goal_out(view) for view in goals.list_all()]
 
 
 @router.get("/{goal_id}")
-def get_goal(goal_id: int, get: GetGoalDep) -> GoalOut:
-    return _goal_out(get.execute(goal_id))
+def get_goal(goal_id: int, goals: GoalsDep) -> GoalOut:
+    return _goal_out(goals.get(goal_id))
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-def create_goal(body: GoalIn, create: CreateGoalDep) -> GoalOut:
-    return _goal_out(create.execute(_input(body)))
+def create_goal(body: GoalIn, goals: GoalsDep) -> GoalOut:
+    return _goal_out(goals.create(_input(body)))
 
 
 @router.put("/{goal_id}")
-def update_goal(goal_id: int, body: GoalIn, update: UpdateGoalDep) -> GoalOut:
-    return _goal_out(update.execute(goal_id, _input(body)))
+def update_goal(goal_id: int, body: GoalIn, goals: GoalsDep) -> GoalOut:
+    return _goal_out(goals.update(goal_id, _input(body)))
 
 
 @router.post("/{goal_id}/contributions")
-def contribute_to_goal(
-    goal_id: int, body: ContributionIn, contribute: ContributeToGoalDep
-) -> GoalOut:
+def contribute_to_goal(goal_id: int, body: ContributionIn, goals: GoalsDep) -> GoalOut:
     """Add to the saved amount (negative to withdraw)."""
-    return _goal_out(contribute.execute(goal_id, body.amount))
+    return _goal_out(goals.contribute(goal_id, body.amount))
 
 
 @router.delete("/{goal_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_goal(goal_id: int, delete: DeleteGoalDep) -> None:
-    delete.execute(goal_id)
+def delete_goal(goal_id: int, goals: GoalsDep) -> None:
+    goals.delete(goal_id)

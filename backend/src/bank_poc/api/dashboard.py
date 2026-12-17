@@ -9,12 +9,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
-from bank_poc.api.deps import (
-    GetCategoryTotalsDep,
-    GetCategoryTrendsDep,
-    GetMonthlyBalancesDep,
-    GetMonthlySummaryDep,
-)
+from bank_poc.api.deps import DashboardDep
 from bank_poc.api.schemas import CategoryOut, Month, category_out
 from bank_poc.domain.reports import CategoryGrouping, FlowKind
 
@@ -67,7 +62,7 @@ class CategoryTrendOut(BaseModel):
 
 @router.get("/monthly")
 def monthly_summary(
-    summary: GetMonthlySummaryDep,
+    dashboard: DashboardDep,
     from_month: FromMonth = None,
     to_month: ToMonth = None,
     account_id: int | None = None,
@@ -80,7 +75,7 @@ def monthly_summary(
             expenses=item.expenses,
             net=item.net,
         )
-        for item in summary.execute(
+        for item in dashboard.monthly_summary(
             first=from_month, last=to_month, account_id=account_id
         )
     ]
@@ -88,7 +83,7 @@ def monthly_summary(
 
 @router.get("/balances")
 def monthly_balances(
-    balances: GetMonthlyBalancesDep,
+    dashboard: DashboardDep,
     from_month: FromMonth = None,
     to_month: ToMonth = None,
 ) -> list[MonthBalanceOut]:
@@ -103,13 +98,13 @@ def monthly_balances(
                 for a in item.accounts
             ],
         )
-        for item in balances.execute(first=from_month, last=to_month)
+        for item in dashboard.monthly_balances(first=from_month, last=to_month)
     ]
 
 
 @router.get("/categories")
 def category_totals(
-    totals: GetCategoryTotalsDep,
+    dashboard: DashboardDep,
     from_month: Annotated[
         Month | None,
         Query(description="First month (YYYY-MM); the last one by default"),
@@ -127,7 +122,7 @@ def category_totals(
             total=item.total,
             count=item.count,
         )
-        for item in totals.execute(
+        for item in dashboard.category_totals(
             first=from_month,
             last=to_month,
             account_id=account_id,
@@ -139,7 +134,7 @@ def category_totals(
 
 @router.get("/trends")
 def category_trends(
-    trends: GetCategoryTrendsDep,
+    dashboard: DashboardDep,
     from_month: FromMonth = None,
     to_month: ToMonth = None,
     account_id: int | None = None,
@@ -156,7 +151,7 @@ def category_trends(
                 MonthAmountOut(month=m.month, amount=m.amount) for m in item.months
             ],
         )
-        for item in trends.execute(
+        for item in dashboard.category_trends(
             first=from_month,
             last=to_month,
             account_id=account_id,
