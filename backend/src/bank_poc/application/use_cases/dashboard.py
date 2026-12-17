@@ -1,4 +1,5 @@
-"""Dashboard: monthly income and expenses, by category and over time."""
+"""Dashboard: monthly income and expenses, by category and over time, and the
+balance of the accounts."""
 
 from dataclasses import dataclass
 from datetime import date
@@ -6,6 +7,7 @@ from datetime import date
 from bank_poc.application.clock import Today
 from bank_poc.application.errors import InvalidInputError
 from bank_poc.application.ports.unit_of_work import UnitOfWork
+from bank_poc.domain.balances import MonthBalance, monthly_balances
 from bank_poc.domain.calendar import add_months, month_end, month_start, months_between
 from bank_poc.domain.categories import CategoryTree
 from bank_poc.domain.reports import (
@@ -90,6 +92,19 @@ class GetMonthlySummary(_Report):
                 months.first, month_end(months.last), account_id=account_id
             )
             return monthly_summary(entries, months.first, months.last)
+
+
+class GetMonthlyBalances(_Report):
+    """Balance of every account at the end of each month (12 months up to now
+    by default)."""
+
+    def execute(
+        self, *, first: date | None = None, last: date | None = None
+    ) -> list[MonthBalance]:
+        months = self._range(first, last, DEFAULT_SUMMARY_MONTHS)
+        with self._uow as uow:
+            entries = uow.transactions.balance_history(month_end(months.last))
+            return monthly_balances(entries, months.first, months.last)
 
 
 class GetCategoryTotals(_Report):

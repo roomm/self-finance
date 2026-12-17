@@ -23,6 +23,7 @@ const handlers = {
   ],
   'GET /api/dashboard/trends': [],
   'GET /api/budgets/status': { month, items: [] },
+  'GET /api/dashboard/balances': [],
 }
 
 const money = (text: string) => new RegExp(text.replace('.', '\\.') + '\\s€')
@@ -48,6 +49,19 @@ describe('DashboardPage', () => {
     expect(
       screen.getByRole('link', { name: /Sin categoría/ }).getAttribute('href'),
     ).toContain('uncategorized=true')
+  })
+
+  it('loads the balances of the last 12 months', async () => {
+    const { api } = renderApp('/', handlers)
+    expect(await screen.findByText('Evolución del saldo')).toBeInTheDocument()
+    expect(
+      await screen.findByText('No hay movimientos para calcular el saldo.'),
+    ).toBeInTheDocument()
+    expect(
+      api
+        .callsTo('GET /api/dashboard/balances')
+        .map((call) => call.query.get('from_month')),
+    ).toContain(addMonths(month, -11))
   })
 
   it('loads the previous month', async () => {

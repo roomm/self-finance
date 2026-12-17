@@ -1,4 +1,4 @@
-"""Dashboard: income and expenses per month and per category.
+"""Dashboard: income and expenses per month and per category, and balances.
 
 Credits are income and debits are expenses, whatever their category.
 """
@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from bank_poc.api.deps import (
     GetCategoryTotalsDep,
     GetCategoryTrendsDep,
+    GetMonthlyBalancesDep,
     GetMonthlySummaryDep,
 )
 from bank_poc.api.schemas import CategoryOut, Month, category_out
@@ -31,6 +32,18 @@ class MonthSummaryOut(BaseModel):
     income: Decimal
     expenses: Decimal
     net: Decimal
+
+
+class AccountBalanceOut(BaseModel):
+    account_id: int
+    # None before the first transaction of the account
+    balance: Decimal | None
+
+
+class MonthBalanceOut(BaseModel):
+    month: Month
+    total: Decimal
+    accounts: list[AccountBalanceOut]
 
 
 class CategoryTotalOut(BaseModel):
@@ -70,6 +83,27 @@ def monthly_summary(
         for item in summary.execute(
             first=from_month, last=to_month, account_id=account_id
         )
+    ]
+
+
+@router.get("/balances")
+def monthly_balances(
+    balances: GetMonthlyBalancesDep,
+    from_month: FromMonth = None,
+    to_month: ToMonth = None,
+) -> list[MonthBalanceOut]:
+    """Balance of every account and their total at the end of each month (the
+    last 12 by default; the current month up to its latest transaction)."""
+    return [
+        MonthBalanceOut(
+            month=item.month,
+            total=item.total,
+            accounts=[
+                AccountBalanceOut(account_id=a.account_id, balance=a.balance)
+                for a in item.accounts
+            ],
+        )
+        for item in balances.execute(first=from_month, last=to_month)
     ]
 
 

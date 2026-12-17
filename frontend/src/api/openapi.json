@@ -1357,6 +1357,88 @@
         }
       }
     },
+    "/api/dashboard/balances": {
+      "get": {
+        "tags": [
+          "dashboard"
+        ],
+        "summary": "Monthly Balances",
+        "description": "Balance of every account and their total at the end of each month (the\nlast 12 by default; the current month up to its latest transaction).",
+        "operationId": "monthly_balances",
+        "parameters": [
+          {
+            "name": "from_month",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+                  "examples": [
+                    "2026-01"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "First month (YYYY-MM)",
+              "title": "From Month"
+            },
+            "description": "First month (YYYY-MM)"
+          },
+          {
+            "name": "to_month",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+                  "examples": [
+                    "2026-01"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Last month (YYYY-MM); the current one by default",
+              "title": "To Month"
+            },
+            "description": "Last month (YYYY-MM); the current one by default"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MonthBalanceOut"
+                  },
+                  "title": "Response Monthly Balances"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/dashboard/categories": {
       "get": {
         "tags": [
@@ -2317,6 +2399,31 @@
         "type": "object",
         "title": "AISettingsOverrides",
         "description": "null keeps the value from the environment."
+      },
+      "AccountBalanceOut": {
+        "properties": {
+          "account_id": {
+            "type": "integer",
+            "title": "Account Id"
+          },
+          "balance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_id",
+          "balance"
+        ],
+        "title": "AccountBalanceOut"
       },
       "AccountStatus": {
         "properties": {
@@ -3323,6 +3430,36 @@
           "amount"
         ],
         "title": "MonthAmountOut"
+      },
+      "MonthBalanceOut": {
+        "properties": {
+          "month": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+            "title": "Month",
+            "examples": [
+              "2026-01"
+            ]
+          },
+          "total": {
+            "type": "string",
+            "title": "Total"
+          },
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/AccountBalanceOut"
+            },
+            "type": "array",
+            "title": "Accounts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "month",
+          "total",
+          "accounts"
+        ],
+        "title": "MonthBalanceOut"
       },
       "MonthBudgetsOut": {
         "properties": {

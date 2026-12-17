@@ -30,6 +30,7 @@ import {
   type ChartConfig,
 } from '@/components/ui/chart'
 import {
+  accountLabel,
   addMonths,
   currentMonth,
   formatMoney,
@@ -181,6 +182,88 @@ function IncomeVsExpenses({
         <Bar dataKey="income" fill="var(--color-income)" radius={4} />
         <Bar dataKey="expenses" fill="var(--color-expenses)" radius={4} />
       </BarChart>
+    </ChartContainer>
+  )
+}
+
+const TOTAL = 'total'
+
+function Balances({
+  months,
+  accounts,
+}: {
+  months: Schemas['MonthBalanceOut'][]
+  accounts: Schemas['AccountStatus'][]
+}) {
+  const { data, config } = useMemo(() => {
+    const names = new Map(accounts.map((a) => [a.id, accountLabel(a)]))
+    const ids = months[0]?.accounts.map((a) => a.account_id) ?? []
+    const config: ChartConfig = {
+      [TOTAL]: { label: 'Total', color: 'var(--foreground)' },
+      ...Object.fromEntries(
+        ids.map((id, index) => [
+          `a${id}`,
+          {
+            label: names.get(id) ?? `Cuenta ${id}`,
+            color: `var(--chart-${(index % 5) + 1})`,
+          },
+        ]),
+      ),
+    }
+    const data = months.map((m) => ({
+      month: formatMonth(m.month, 'short'),
+      [TOTAL]: Number(m.total),
+      ...Object.fromEntries(
+        m.accounts.map((a) => [
+          `a${a.account_id}`,
+          a.balance === null ? null : Number(a.balance),
+        ]),
+      ),
+    }))
+    return { data, config }
+  }, [months, accounts])
+  if (months.length === 0 || months[0].accounts.length === 0) {
+    return <EmptyState>No hay movimientos para calcular el saldo.</EmptyState>
+  }
+  return (
+    <ChartContainer config={config} className="h-72 w-full">
+      <LineChart data={data} accessibilityLayer>
+        <CartesianGrid vertical={false} />
+        <XAxis dataKey="month" tickLine={false} axisLine={false} />
+        <YAxis
+          tickLine={false}
+          axisLine={false}
+          width={48}
+          tickFormatter={(value: number) => compactMoney.format(value)}
+        />
+        <ChartTooltip
+          content={
+            <ChartTooltipContent
+              formatter={(value, name) => (
+                <div className="flex w-full justify-between gap-4">
+                  <span className="text-muted-foreground">
+                    {config[name as string]?.label}
+                  </span>
+                  <span className="font-mono tabular-nums">
+                    {formatMoney(Number(value))}
+                  </span>
+                </div>
+              )}
+            />
+          }
+        />
+        <ChartLegend content={<ChartLegendContent />} />
+        {Object.keys(config).map((key) => (
+          <Line
+            key={key}
+            dataKey={key}
+            type="monotone"
+            stroke={`var(--color-${key})`}
+            strokeWidth={key === TOTAL ? 3 : 2}
+            dot={false}
+          />
+        ))}
+      </LineChart>
     </ChartContainer>
   )
 }
@@ -339,6 +422,10 @@ export function DashboardPage() {
   const budgets = $api.useQuery('get', '/api/budgets/status', {
     params: { query: { month } },
   })
+  const balances = $api.useQuery('get', '/api/dashboard/balances', {
+    params: { query: { from_month: addMonths(month, -11), to_month: month } },
+  })
+  const bank = $api.useQuery('get', '/api/bank/status')
 
   return (
     <>
@@ -365,6 +452,26 @@ export function DashboardPage() {
               <IncomeVsExpenses months={monthly.data} />
             ) : (
               !monthly.isError && <LoadingRows />
+            )}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Evolución del saldo</CardTitle>
+            <CardDescription>
+              A final de cada mes, en total y por cuenta
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {balances.isError ? (
+              <ErrorAlert error={balances.error} />
+            ) : balances.data ? (
+              <Balances
+                months={balances.data}
+                accounts={bank.data?.accounts ?? []}
+              />
+            ) : (
+              <LoadingRows />
             )}
           </CardContent>
         </Card>

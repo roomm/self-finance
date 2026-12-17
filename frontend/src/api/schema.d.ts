@@ -336,6 +336,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dashboard/balances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Monthly Balances
+         * @description Balance of every account and their total at the end of each month (the
+         *     last 12 by default; the current month up to its latest transaction).
+         */
+        get: operations["monthly_balances"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dashboard/categories": {
         parameters: {
             query?: never;
@@ -575,6 +596,13 @@ export interface components {
             llamacpp_model?: string | null;
             /** Confidence Threshold */
             confidence_threshold?: string | null;
+        };
+        /** AccountBalanceOut */
+        AccountBalanceOut: {
+            /** Account Id */
+            account_id: number;
+            /** Balance */
+            balance: string | null;
         };
         /** AccountStatus */
         AccountStatus: {
@@ -907,6 +935,18 @@ export interface components {
             month: string;
             /** Amount */
             amount: string;
+        };
+        /** MonthBalanceOut */
+        MonthBalanceOut: {
+            /**
+             * Month
+             * @example 2026-01
+             */
+            month: string;
+            /** Total */
+            total: string;
+            /** Accounts */
+            accounts: components["schemas"]["AccountBalanceOut"][];
         };
         /** MonthBudgetsOut */
         MonthBudgetsOut: {
@@ -1816,6 +1856,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MonthSummaryOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    monthly_balances: {
+        parameters: {
+            query?: {
+                /** @description First month (YYYY-MM) */
+                from_month?: string | null;
+                /** @description Last month (YYYY-MM); the current one by default */
+                to_month?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthBalanceOut"][];
                 };
             };
             /** @description Validation Error */

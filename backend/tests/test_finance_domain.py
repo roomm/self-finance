@@ -5,6 +5,14 @@ from decimal import Decimal
 
 import pytest
 
+from bank_poc.domain.balances import (
+    AccountBalance,
+    BalanceEntry,
+    DayBalance,
+    MonthBalance,
+    closing_balances,
+    monthly_balances,
+)
 from bank_poc.domain.budgeting import (
     Budget,
     BudgetProgress,
@@ -451,3 +459,85 @@ def test_change_rejects_cycles_and_kind_mismatch(tree: CategoryTree) -> None:
         None,
         "Supermercado",
     )
+
+
+# Balances
+
+
+def balance_entry(
+    account_id: int, day: date, amount: str, balance_after: str | None = None
+) -> BalanceEntry:
+    return BalanceEntry(
+        account_id,
+        day,
+        Decimal(amount),
+        Decimal(balance_after) if balance_after is not None else None,
+    )
+
+
+def test_balances_are_rebuilt_from_the_newest_reported_one() -> None:
+    entries = [
+        # Older pages report balances relative to the page
+        balance_entry(1, date(2026, 1, 5), "100.00", "0.00"),
+        balance_entry(1, date(2026, 1, 5), "-30.00", "-30.00"),
+        balance_entry(1, date(2026, 2, 10), "-20.00", "950.00"),
+        balance_entry(1, date(2026, 2, 11), "5.00"),
+        balance_entry(2, date(2026, 1, 7), "-10.00", "40.00"),
+    ]
+
+    assert closing_balances(entries) == {
+        1: [
+            DayBalance(date(2026, 1, 5), Decimal("970.00")),
+            DayBalance(date(2026, 2, 10), Decimal("950.00")),
+            DayBalance(date(2026, 2, 11), Decimal("955.00")),
+        ],
+        2: [DayBalance(date(2026, 1, 7), Decimal("40.00"))],
+    }
+
+
+def test_balances_start_at_zero_without_reported_ones() -> None:
+    entries = [
+        balance_entry(1, date(2026, 1, 5), "100.00"),
+        balance_entry(1, date(2026, 1, 6), "-30.00"),
+    ]
+
+    assert closing_balances(entries) == {
+        1: [
+            DayBalance(date(2026, 1, 5), Decimal("100.00")),
+            DayBalance(date(2026, 1, 6), Decimal("70.00")),
+        ]
+    }
+    assert closing_balances([]) == {}
+
+
+def test_monthly_balances() -> None:
+    entries = [
+        balance_entry(1, date(2026, 1, 31), "-10.00", "90.00"),
+        balance_entry(2, date(2026, 2, 1), "500.00", "500.00"),
+        balance_entry(1, date(2026, 3, 2), "-40.00", "50.00"),
+    ]
+
+    months = monthly_balances(entries, date(2025, 12, 1), MAR)
+
+    assert months == [
+        MonthBalance(
+            date(2025, 12, 1), [AccountBalance(1, None), AccountBalance(2, None)]
+        ),
+        MonthBalance(
+            JAN, [AccountBalance(1, Decimal("90.00")), AccountBalance(2, None)]
+        ),
+        MonthBalance(
+            FEB,
+            [AccountBalance(1, Decimal("90.00")), AccountBalance(2, Decimal("500.00"))],
+        ),
+        MonthBalance(
+            MAR,
+            [AccountBalance(1, Decimal("50.00")), AccountBalance(2, Decimal("500.00"))],
+        ),
+    ]
+    assert [m.total for m in months] == [
+        Decimal("0.00"),
+        Decimal("90.00"),
+        Decimal("590.00"),
+        Decimal("550.00"),
+    ]

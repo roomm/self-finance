@@ -23,6 +23,7 @@ from bank_poc.application.ports.classifier import (
     Suggestion,
 )
 from bank_poc.application.ports.repositories import TransactionQuery, TransactionText
+from bank_poc.domain.balances import BalanceEntry
 from bank_poc.domain.banking import (
     Account,
     BankAuthRequest,
@@ -267,6 +268,20 @@ class InMemoryTransactionRepository:
             and (account_id is None or t.account_id == account_id)
         ]
 
+    def balance_history(self, date_to: date) -> Sequence[BalanceEntry]:
+        booked = [
+            t
+            for t in self._all()
+            if t.status == TransactionStatus.BOOKED
+            and (day := _transaction_day(t)) is not None
+            and day <= date_to
+        ]
+        return [
+            BalanceEntry(t.account_id, day, t.amount, t.balance_after)
+            for t in sorted(booked, key=_chronological_key)
+            if (day := _transaction_day(t)) is not None
+        ]
+
     def list_texts(self) -> Sequence[TransactionText]:
         return [
             TransactionText(t.id, t.description, t.counterparty)
@@ -276,6 +291,15 @@ class InMemoryTransactionRepository:
 
 def _transaction_day(transaction: Transaction) -> date | None:
     return transaction.booking_date or transaction.value_date
+
+
+def _chronological_key(transaction: Transaction) -> tuple[date, str, int]:
+    # Python equivalent of CHRONOLOGICAL
+    return (
+        _transaction_day(transaction) or date.min,
+        transaction.entry_reference or "",
+        -transaction.id,
+    )
 
 
 def _matches(
@@ -651,14 +675,17 @@ class InMemoryUnitOfWork:
         *,
         booking_date: date | None = date(2026, 12, 1),
         counterparty: str | None = None,
+        ref: str | None = None,
+        balance_after: str | None = None,
     ) -> Transaction:
         """Seed a committed transaction."""
         record = make_record(
-            None,
+            ref,
             amount,
             booking_date=booking_date,
             description=description,
             counterparty=counterparty,
+            balance_after=balance_after,
         )
         transaction = Transaction.from_record(
             account.id, f"hash-{next(self.store._ids)}", record
@@ -788,6 +815,7 @@ def make_record(
     description: str | None = None,
     counterparty: str | None = "MERCADONA",
     own_iban: str | None = "ES9100810000000000001234",
+    balance_after: str | None = None,
 ) -> BankTransactionRecord:
     return BankTransactionRecord(
         entry_reference=ref,
@@ -797,7 +825,7 @@ def make_record(
         booking_date=booking_date,
         value_date=booking_date,
         transaction_date=None,
-        balance_after=None,
+        balance_after=Decimal(balance_after) if balance_after is not None else None,
         description=description if description is not None else f"Movimiento {ref}",
         counterparty=counterparty,
         own_iban=own_iban,

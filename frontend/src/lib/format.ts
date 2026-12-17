@@ -1,5 +1,18 @@
 const LOCALE = 'es-ES'
 
+// The holder's name repeats across accounts: the IBAN's last digits tell them
+// apart
+export function accountLabel(account: {
+  id: number
+  name: string | null
+  iban: string | null
+}): string {
+  if (account.iban) {
+    return `Cuenta ···${account.iban.slice(-4)}`
+  }
+  return account.name ?? `Cuenta ${account.id}`
+}
+
 const moneyFormats = new Map<string, Intl.NumberFormat>()
 
 function moneyFormat(currency: string): Intl.NumberFormat {

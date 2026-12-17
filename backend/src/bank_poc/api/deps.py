@@ -27,6 +27,7 @@ from bank_poc.application.use_cases.complete_bank_authorization import (
 from bank_poc.application.use_cases.dashboard import (
     GetCategoryTotals,
     GetCategoryTrends,
+    GetMonthlyBalances,
     GetMonthlySummary,
 )
 from bank_poc.application.use_cases.get_bank_status import GetBankStatus
@@ -253,6 +254,10 @@ def get_monthly_summary(uow: UowDep, today: TodayDep) -> GetMonthlySummary:
     return GetMonthlySummary(uow, today=today)
 
 
+def get_monthly_balances(uow: UowDep, today: TodayDep) -> GetMonthlyBalances:
+    return GetMonthlyBalances(uow, today=today)
+
+
 def get_category_totals(uow: UowDep, today: TodayDep) -> GetCategoryTotals:
     return GetCategoryTotals(uow, today=today)
 
@@ -344,6 +349,7 @@ UpdateRuleDep = Annotated[UpdateRule, Depends(update_rule)]
 DeleteRuleDep = Annotated[DeleteRule, Depends(delete_rule)]
 PreviewRuleDep = Annotated[PreviewRule, Depends(preview_rule)]
 GetMonthlySummaryDep = Annotated[GetMonthlySummary, Depends(get_monthly_summary)]
+GetMonthlyBalancesDep = Annotated[GetMonthlyBalances, Depends(get_monthly_balances)]
 GetCategoryTotalsDep = Annotated[GetCategoryTotals, Depends(get_category_totals)]
 GetCategoryTrendsDep = Annotated[GetCategoryTrends, Depends(get_category_trends)]
 ListBudgetsDep = Annotated[ListBudgets, Depends(list_budgets)]

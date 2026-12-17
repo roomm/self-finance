@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  accountLabel,
   addMonths,
   formatDate,
   formatMoney,
@@ -35,5 +36,12 @@ describe('format', () => {
   it('formats months in Spanish', () => {
     expect(formatMonth('2026-07')).toBe('julio de 2026')
     expect(formatMonth('2026-07', 'short')).toBe('jul 26')
+  })
+
+  it('labels accounts by the end of their IBAN', () => {
+    const account = { id: 3, name: 'ROMAN', iban: 'ES4400810026740001990100' }
+    expect(accountLabel(account)).toBe('Cuenta ···0100')
+    expect(accountLabel({ ...account, iban: null })).toBe('ROMAN')
+    expect(accountLabel({ id: 3, name: null, iban: null })).toBe('Cuenta 3')
   })
 })

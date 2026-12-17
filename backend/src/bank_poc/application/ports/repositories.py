@@ -6,6 +6,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import NamedTuple, Protocol
 
+from bank_poc.domain.balances import BalanceEntry
 from bank_poc.domain.banking import (
     Account,
     BankAuthRequest,
@@ -124,6 +125,10 @@ class TransactionRepository(Protocol):
         self, date_from: date, date_to: date, *, account_id: int | None = None
     ) -> Sequence[LedgerEntry]:
         """Dated amounts and categories between two days (inclusive)."""
+        ...
+
+    def balance_history(self, date_to: date) -> Sequence[BalanceEntry]:
+        """Booked transactions up to a day (inclusive), in chronological order."""
         ...
 
     def list_texts(self) -> Sequence[TransactionText]:

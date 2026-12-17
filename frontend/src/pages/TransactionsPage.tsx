@@ -41,7 +41,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { useCategories } from '@/hooks/useCategories'
-import { formatDate, formatPercent } from '@/lib/format'
+import { accountLabel, formatDate, formatPercent } from '@/lib/format'
 
 const PAGE_SIZE = 50
 const TEXT_DEBOUNCE_MS = 300
@@ -212,7 +212,7 @@ function Filters({
             <SelectItem value={ALL}>Todas las cuentas</SelectItem>
             {accounts.map((account) => (
               <SelectItem key={account.id} value={String(account.id)}>
-                {account.name ?? account.iban ?? `Cuenta ${account.id}`}
+                {accountLabel(account)}
               </SelectItem>
             ))}
           </SelectContent>

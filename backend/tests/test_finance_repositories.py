@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from bank_poc.application.ports.repositories import TransactionQuery, TransactionText
+from bank_poc.domain.balances import BalanceEntry
 from bank_poc.domain.banking import Account, Transaction, TransactionStatus
 from bank_poc.domain.budgeting import Budget, Goal
 from bank_poc.domain.categories import (
@@ -191,6 +192,39 @@ def test_ledger(uow: SqlAlchemyUnitOfWork, seed: Seed) -> None:
         LedgerEntry(date(2026, 3, 12), Decimal("-9.99"), None),
     ]
     assert account_b == [LedgerEntry(date(2026, 2, 28), Decimal("2000.00"), None)]
+
+
+def test_balance_history(uow: SqlAlchemyUnitOfWork, seed: Seed) -> None:
+    a = seed.accounts[0]
+    day = date(2026, 3, 20)
+    with uow:
+        # Stored newest first, as the bank returns them
+        for name, ref, amount in [
+            ("late", "20260320180000S1", "-2.00"),
+            ("early", "20260320090000S1", "-1.00"),
+            ("no-ref-b", None, "-4.00"),
+            ("no-ref-a", None, "-3.00"),
+        ]:
+            row = transaction(a, name, amount, day, name)
+            row.entry_reference = ref
+            row.balance_after = Decimal("100.00") if name == "late" else None
+            uow.transactions.add(row)
+        uow.transactions.add(transaction(a, "after", "-5.00", date(2026, 3, 21), ""))
+        uow.commit()
+
+        history = uow.transactions.balance_history(day)
+
+    # Pending transactions are not included
+    assert [(e.day, e.amount) for e in history][:3] == [
+        (date(2026, 2, 28), Decimal("2000.00")),
+        (date(2026, 3, 2), Decimal("-45.20")),
+        (date(2026, 3, 10), Decimal("-3.50")),
+    ]
+    same_day = [e for e in history if e.day == day]
+    references = [e.amount for e in same_day if e.amount > Decimal("-3.00")]
+    assert references == [Decimal("-1.00"), Decimal("-2.00")]
+    assert same_day[-1] == BalanceEntry(a.id, day, Decimal("-2.00"), Decimal("100.00"))
+    assert len(same_day) == 4
 
 
 def test_list_texts(uow: SqlAlchemyUnitOfWork, seed: Seed) -> None:

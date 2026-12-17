@@ -14,7 +14,7 @@
   3. El usuario confirma o corrige, y una corrección puede convertirse en regla nueva.
 
   Las sugerencias por debajo de la confianza mínima quedan pendientes de revisar.
-- **RF4 Panel**: ingresos frente a gastos, gasto por categoría y evolución mensual.
+- **RF4 Panel**: ingresos frente a gastos, gasto por categoría, evolución mensual y evolución del saldo (total y por cuenta).
 - **RF5 Presupuestos**: uno mensual por categoría, con avisos al 80% y al 100%.
 - **RF6 Metas**: importe objetivo, fecha y aportación mensual necesaria.
 - **RF7 Movimientos**: listado con filtros y búsqueda, y exportación a CSV.
@@ -182,6 +182,9 @@ La documentación interactiva está en `http://localhost:8000/docs`. Las cantida
 | `GET /api/dashboard/monthly?from_month=&to_month=&account_id=` | Ingresos, gastos y neto por mes (los 12 últimos por defecto). |
 | `GET /api/dashboard/categories?kind=expense&grouping=category` | Gasto (o ingreso con `kind=income`) por categoría, de mayor a menor (el mes actual por defecto). `grouping=top` agrupa por categoría principal. |
 | `GET /api/dashboard/trends?kind=expense&grouping=top` | Evolución mensual por categoría (los 6 últimos meses por defecto). |
+| `GET /api/dashboard/balances?from_month=&to_month=` | Saldo de cada cuenta y total a final de cada mes (los 12 últimos por defecto). |
+
+El saldo se reconstruye hacia atrás desde el más reciente que da el banco, restando los importes: Sabadell solo informa del saldo real en la primera página de movimientos (los 20 más recientes); en las demás lo da relativo al inicio de cada página (de ahí los `0.00` cada 20 movimientos).
 
 **Presupuestos y objetivos**
 
@@ -216,7 +219,7 @@ React + TypeScript (Vite), [shadcn/ui](https://ui.shadcn.com/) con Tailwind, Tan
 
 | Página | Ruta | Contenido |
 |---|---|---|
-| Panel | `/` | Ingresos, gastos y neto por mes, gasto por categoría, tendencias y estado de los presupuestos del mes. |
+| Panel | `/` | Ingresos, gastos y neto por mes, evolución del saldo (total y por cuenta), gasto por categoría, tendencias y estado de los presupuestos del mes. |
 | Movimientos | `/transactions` | Tabla paginada con filtros (guardados en la URL), cambio de categoría (opcionalmente creando una regla) y exportación a CSV. |
 | Revisión | `/review` | Sugerencias de la IA pendientes: confirmar o corregir cada una (opcionalmente creando una regla). |
 | Presupuestos | `/budgets` | Límites mensuales por categoría con su progreso. |

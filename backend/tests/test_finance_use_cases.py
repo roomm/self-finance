@@ -32,6 +32,7 @@ from bank_poc.application.use_cases.budgets import (
 from bank_poc.application.use_cases.dashboard import (
     GetCategoryTotals,
     GetCategoryTrends,
+    GetMonthlyBalances,
     GetMonthlySummary,
     MonthRange,
 )
@@ -642,6 +643,33 @@ def test_monthly_summary_by_account(
     summary = GetMonthlySummary(uow, today=today).execute(account_id=other.id)
 
     assert all(m.expenses == 0 and m.income == 0 for m in summary)
+
+
+def test_monthly_balances(uow: InMemoryUnitOfWork, account: Account) -> None:
+    other = uow.add_account(uid="uid-other", identification_hash="hash-other")
+    uow.add_transaction(account, "NOMINA", "1000.00", booking_date=date(2026, 1, 30))
+    uow.add_transaction(
+        account,
+        "MERCADONA",
+        "-100.00",
+        booking_date=date(2026, 2, 3),
+        balance_after="1400.00",
+    )
+    uow.add_transaction(
+        other, "BIZUM", "-5.00", booking_date=date(2026, 3, 1), balance_after="20.00"
+    )
+    # Not counted yet
+    uow.add_transaction(account, "AMAZON", "-1.00", booking_date=date(2026, 4, 1))
+
+    months = GetMonthlyBalances(uow, today=today).execute(first=date(2026, 1, 1))
+
+    assert [
+        (m.month.month, m.total, [a.balance for a in m.accounts]) for m in months
+    ] == [
+        (1, Decimal("1500.00"), [Decimal("1500.00"), None]),
+        (2, Decimal("1400.00"), [Decimal("1400.00"), None]),
+        (3, Decimal("1420.00"), [Decimal("1400.00"), Decimal("20.00")]),
+    ]
 
 
 def test_category_totals_default_to_the_current_month(

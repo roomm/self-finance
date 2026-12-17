@@ -12,6 +12,7 @@ from sqlalchemy import ColumnElement, Select, delete, exists, false, func, or_, 
 from sqlalchemy.orm import Session
 
 from bank_poc.application.ports.repositories import TransactionQuery, TransactionText
+from bank_poc.domain.balances import BalanceEntry
 from bank_poc.domain.banking import (
     Account,
     BankAuthRequest,
@@ -73,6 +74,14 @@ NEWEST_FIRST = (
 # The day a transaction counts on: booking date, or value date while pending
 TRANSACTION_DAY = func.coalesce(
     TransactionModel.booking_date, TransactionModel.value_date
+)
+
+# Within a day, the bank's reference starts with the time (e.g. Sabadell's
+# 20261215104601643662S1), and each sync stores the newest first
+CHRONOLOGICAL = (
+    TRANSACTION_DAY,
+    TransactionModel.entry_reference.nulls_first(),
+    TransactionModel.id.desc(),
 )
 
 RULE_ORDER = (CategoryRuleModel.priority, CategoryRuleModel.id)
@@ -326,6 +335,22 @@ class SqlAlchemyTransactionRepository(_Repository):
             LedgerEntry(day, amount, category_id)
             for day, amount, category_id in self._session.execute(query)
         ]
+
+    def balance_history(self, date_to: date) -> Sequence[BalanceEntry]:
+        query = (
+            select(
+                TransactionModel.account_id,
+                TRANSACTION_DAY,
+                TransactionModel.amount,
+                TransactionModel.balance_after,
+            )
+            .where(
+                TransactionModel.status == TransactionStatus.BOOKED,
+                date_to >= TRANSACTION_DAY,
+            )
+            .order_by(*CHRONOLOGICAL)
+        )
+        return [BalanceEntry(*row) for row in self._session.execute(query)]
 
     def list_texts(self) -> Sequence[TransactionText]:
         rows = self._session.execute(

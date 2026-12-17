@@ -346,6 +346,30 @@ def test_monthly_summary_counts_by_sign(
     ]
 
 
+def test_monthly_balances(api: TestClient, ledger: dict[str, int]) -> None:
+    months = ok(
+        api.get(
+            "/api/dashboard/balances",
+            params={"from_month": "2026-02", "to_month": "2026-03"},
+        )
+    )
+
+    account_id = months[0]["accounts"][0]["account_id"]
+    assert months == [
+        {
+            "month": "2026-02",
+            "total": "0.00",
+            "accounts": [{"account_id": account_id, "balance": None}],
+        },
+        {
+            "month": "2026-03",
+            "total": "1441.31",
+            "accounts": [{"account_id": account_id, "balance": "1441.31"}],
+        },
+    ]
+    assert len(ok(api.get("/api/dashboard/balances"))) == 12
+
+
 def test_monthly_summary_defaults_to_the_last_12_months(api: TestClient) -> None:
     months = ok(api.get("/api/dashboard/monthly"))
 
