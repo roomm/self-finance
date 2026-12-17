@@ -44,6 +44,7 @@ from bank_poc.domain.categories import (
     TransactionCategory,
     strip_accents,
 )
+from bank_poc.domain.insights import SavedInsights
 from bank_poc.domain.reports import LedgerEntry
 from bank_poc.domain.settings import AISettings
 
@@ -547,6 +548,21 @@ class InMemoryAISettingsRepository:
         self._store.add(settings)
 
 
+class InMemoryInsightsRepository:
+    def __init__(self, store: Store) -> None:
+        self._store = store
+
+    def get(self, month: date) -> SavedInsights | None:
+        items: list[SavedInsights] = self._store.all(SavedInsights)
+        return next((item for item in items if item.month == month), None)
+
+    def save(self, insights: SavedInsights) -> None:
+        previous = self.get(insights.month)
+        if previous is not None:
+            self._store.delete(previous)
+        self._store.add(insights)
+
+
 class InMemoryUnitOfWork:
     def __init__(self) -> None:
         self.store = Store()
@@ -563,6 +579,7 @@ class InMemoryUnitOfWork:
         self._budgets = InMemoryBudgetRepository(self.store)
         self._goals = InMemoryGoalRepository(self.store)
         self._ai_settings = InMemoryAISettingsRepository(self.store)
+        self._insights = InMemoryInsightsRepository(self.store)
 
     @property
     def bank_sessions(self) -> InMemoryBankSessionRepository:
@@ -607,6 +624,10 @@ class InMemoryUnitOfWork:
     @property
     def ai_settings(self) -> InMemoryAISettingsRepository:
         return self._ai_settings
+
+    @property
+    def insights(self) -> InMemoryInsightsRepository:
+        return self._insights
 
     def __enter__(self) -> Self:
         assert not self.active, "unit of work already active"

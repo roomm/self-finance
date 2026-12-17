@@ -19,6 +19,7 @@ from bank_poc.config import Settings, get_settings
 from bank_poc.domain.banking import Account, Transaction, TransactionStatus
 from bank_poc.domain.categories import TransactionCategory
 from bank_poc.domain.settings import AIProvider
+from bank_poc.infrastructure.ai.providers import LLMError
 from bank_poc.infrastructure.persistence.unit_of_work import SqlAlchemyUnitOfWork
 from bank_poc.main import app, openapi_json
 
@@ -418,6 +419,163 @@ def test_historical_balances_use_latest_reported_balance(
             "accounts": [{"account_id": account.id, "balance": "970.00"}],
         }
     )
+
+
+def test_dashboard_insights_send_only_aggregates(
+    api: TestClient,
+    ledger: dict[str, int],
+    session_factory: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Provider:
+        name = "fake"
+        closed = False
+        data: dict[str, Any]
+
+        def complete_json(self, *, system: str, user: str, **kwargs: Any) -> Any:
+            self.data = json.loads(user)
+            return {"summary": "Resumen del mes", "recommendations": ["Revisar gastos"]}
+
+        def close(self) -> None:
+            self.closed = True
+
+    uow = SqlAlchemyUnitOfWork(session_factory)
+    with uow:
+        ignored = Account(
+            identification_hash="hash-ignored",
+            uid="uid-ignored",
+            currency="EUR",
+            ignored=True,
+        )
+        uow.accounts.add(ignored)
+        uow.commit()
+        uow.transactions.add(
+            Transaction(
+                account_id=ignored.id,
+                dedup_hash="hash-ignored-transaction",
+                status=TransactionStatus.BOOKED,
+                amount=Decimal("99999.00"),
+                currency="EUR",
+                raw={},
+                booking_date=date(2026, 3, 1),
+                balance_after=Decimal("99999.00"),
+            )
+        )
+        uow.commit()
+
+    provider = Provider()
+    monkeypatch.setattr(
+        "bank_poc.api.dashboard.create_llm_provider", lambda settings: provider
+    )
+    result = ok(api.post("/api/dashboard/insights", params={"month": "2026-03"}))
+
+    assert result["summary"] == "Resumen del mes"
+    assert result["recommendations"] == ["Revisar gastos"]
+    assert result["month"] == "2026-03"
+    assert result["generated_at"]
+    assert provider.closed
+    assert provider.data["month"] == "2026-03"
+    assert provider.data["income"] == "2000.00"
+    assert provider.data["expenses"] == "558.69"
+    assert provider.data["total_balance"] == "1441.31"
+    assert provider.data["top_expense_categories"]
+    assert "description" not in json.dumps(provider.data)
+    assert "counterparty" not in json.dumps(provider.data)
+    assert "99999" not in json.dumps(provider.data)
+
+
+def test_dashboard_insights_are_saved_per_month_and_replaced_only_on_success(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Provider:
+        answer: dict[str, Any] = {
+            "summary": "Primer resumen",
+            "recommendations": ["Primera recomendación"],
+        }
+
+        def complete_json(self, **kwargs: Any) -> Any:
+            return self.answer
+
+        def close(self) -> None:
+            pass
+
+    provider = Provider()
+    monkeypatch.setattr(
+        "bank_poc.api.dashboard.create_llm_provider", lambda settings: provider
+    )
+    january = {"month": "2026-01"}
+    february = {"month": "2026-02"}
+    assert ok(api.get("/api/dashboard/insights", params=january)) is None
+    first = ok(api.post("/api/dashboard/insights", params=january))
+    assert ok(api.get("/api/dashboard/insights", params=january)) == first
+    assert ok(api.get("/api/dashboard/insights", params=february)) is None
+
+    provider.answer = {"summary": "Otro mes", "recommendations": ["Otra"]}
+    other = ok(api.post("/api/dashboard/insights", params=february))
+    provider.answer = {"summary": "", "recommendations": []}
+    assert api.post("/api/dashboard/insights", params=january).status_code == 502
+    assert ok(api.get("/api/dashboard/insights", params=january)) == first
+
+    provider.answer = {"summary": "Reemplazo", "recommendations": ["Nueva"]}
+    replacement = ok(api.post("/api/dashboard/insights", params=january))
+    assert replacement["summary"] == "Reemplazo"
+    assert replacement["recommendations"] == ["Nueva"]
+    assert ok(api.get("/api/dashboard/insights", params=january)) == replacement
+    assert ok(api.get("/api/dashboard/insights", params=february)) == other
+
+
+def test_dashboard_insights_unavailable_and_invalid_output(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("bank_poc.api.dashboard.create_llm_provider", lambda s: None)
+    assert api.post("/api/dashboard/insights").status_code == 503
+
+    class Provider:
+        name = "fake"
+        closed = False
+
+        def complete_json(self, **kwargs: Any) -> Any:
+            return {"summary": "", "recommendations": []}
+
+        def close(self) -> None:
+            self.closed = True
+
+    provider = Provider()
+    monkeypatch.setattr(
+        "bank_poc.api.dashboard.create_llm_provider", lambda s: provider
+    )
+    assert api.post("/api/dashboard/insights").status_code == 502
+    assert provider.closed
+
+    def fail(settings: Any) -> None:
+        raise LLMError("provider error")
+
+    monkeypatch.setattr("bank_poc.api.dashboard.create_llm_provider", fail)
+    response = api.post("/api/dashboard/insights")
+    assert response.status_code == 502
+    assert "provider error" not in response.text
+
+
+def test_dashboard_insights_closes_provider_after_failure(
+    api: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Provider:
+        closed = False
+
+        def complete_json(self, **kwargs: Any) -> Any:
+            raise LLMError("sensitive provider error")
+
+        def close(self) -> None:
+            self.closed = True
+
+    provider = Provider()
+    monkeypatch.setattr(
+        "bank_poc.api.dashboard.create_llm_provider", lambda settings: provider
+    )
+    response = api.post("/api/dashboard/insights")
+    assert response.status_code == 502
+    assert "sensitive provider error" not in response.text
+    assert provider.closed
 
 
 def test_monthly_summary_defaults_to_the_last_12_months(api: TestClient) -> None:

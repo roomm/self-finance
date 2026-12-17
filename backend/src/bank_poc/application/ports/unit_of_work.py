@@ -12,6 +12,7 @@ from bank_poc.application.ports.repositories import (
     CategoryRepository,
     CategoryRuleRepository,
     GoalRepository,
+    InsightsRepository,
     SyncRunRepository,
     TransactionCategoryRepository,
     TransactionRepository,
@@ -58,6 +59,9 @@ class UnitOfWork(Protocol):
 
     @property
     def ai_settings(self) -> AISettingsRepository: ...
+
+    @property
+    def insights(self) -> InsightsRepository: ...
 
     def __enter__(self) -> Self: ...
 

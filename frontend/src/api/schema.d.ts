@@ -337,6 +337,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dashboard/insights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Saved Dashboard Insights
+         * @description Return the saved analysis without contacting the AI provider.
+         */
+        get: operations["saved_dashboard_insights"];
+        put?: never;
+        /**
+         * Dashboard Insights
+         * @description Generate and replace the saved analysis for a month.
+         */
+        post: operations["dashboard_insights"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dashboard/monthly": {
         parameters: {
             query?: never;
@@ -1088,6 +1112,23 @@ export interface components {
             rule: components["schemas"]["CategoryRuleOut"];
             /** Applied Count */
             applied_count: number;
+        };
+        /** SavedInsightsOut */
+        SavedInsightsOut: {
+            /**
+             * Month
+             * @example 2026-01
+             */
+            month: string;
+            /** Summary */
+            summary: string;
+            /** Recommendations */
+            recommendations: string[];
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
         };
         /** SyncAccepted */
         SyncAccepted: {
@@ -1898,6 +1939,70 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    saved_dashboard_insights: {
+        parameters: {
+            query?: {
+                /** @description Month to analyze (YYYY-MM) */
+                month?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedInsightsOut"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dashboard_insights: {
+        parameters: {
+            query?: {
+                /** @description Month to analyze (YYYY-MM) */
+                month?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedInsightsOut"];
+                };
             };
             /** @description Validation Error */
             422: {

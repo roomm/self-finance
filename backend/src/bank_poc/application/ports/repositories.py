@@ -16,6 +16,7 @@ from bank_poc.domain.banking import (
 )
 from bank_poc.domain.budgeting import Budget, Goal
 from bank_poc.domain.categories import Category, CategoryRule, TransactionCategory
+from bank_poc.domain.insights import SavedInsights
 from bank_poc.domain.reports import LedgerEntry
 from bank_poc.domain.settings import AISettings
 
@@ -226,6 +227,12 @@ class GoalRepository(Protocol):
     def get(self, goal_id: int) -> Goal | None: ...
 
     def list_all(self) -> Sequence[Goal]: ...
+
+
+class InsightsRepository(Protocol):
+    def get(self, month: date) -> SavedInsights | None: ...
+
+    def save(self, insights: SavedInsights) -> None: ...
 
 
 class AISettingsRepository(Protocol):

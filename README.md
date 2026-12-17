@@ -184,8 +184,12 @@ La documentación interactiva está en `http://localhost:8000/docs`. Las cantida
 | `GET /api/dashboard/categories?kind=expense&grouping=category` | Gasto (o ingreso con `kind=income`) por categoría, de mayor a menor (el mes actual por defecto). `grouping=top` agrupa por categoría principal. |
 | `GET /api/dashboard/trends?kind=expense&grouping=top` | Evolución mensual por categoría (los 6 últimos meses por defecto). |
 | `GET /api/dashboard/balances?from_month=&to_month=` | Saldo de cada cuenta y total a final de cada mes (los 12 últimos por defecto). |
+| `GET /api/dashboard/insights?month=YYYY-MM` | Recupera el resumen guardado del mes, o `null` si no existe, sin llamar a la IA. |
+| `POST /api/dashboard/insights?month=YYYY-MM` | Genera y guarda un resumen y recomendaciones, sustituyendo el anterior del mes solo si se genera correctamente. Envía el mes, ingresos, gastos, neto, saldo total y hasta diez categorías principales de gasto con sus importes; no envía movimientos individuales. |
 
 El saldo se reconstruye hacia atrás desde el más reciente que da el banco, también al consultar meses anteriores al último movimiento, restando los importes: Sabadell solo informa del saldo real en la primera página de movimientos (los 20 más recientes); en las demás lo da relativo al inicio de cada página (de ahí los `0.00` cada 20 movimientos).
+
+El resumen de IA se genera solo al pulsar «Generar resumen» o «Reemplazar resumen» y puede enviar esos datos financieros y nombres de categorías a un proveedor externo, según la configuración de Ajustes. Se conserva uno por mes junto con su fecha de generación; no se actualiza automáticamente al cambiar los datos. Es orientativo y puede contener errores.
 
 **Presupuestos y objetivos**
 

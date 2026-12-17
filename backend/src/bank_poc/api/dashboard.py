@@ -3,15 +3,18 @@
 Credits are income and debits are expenses, whatever their category.
 """
 
+from datetime import datetime
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel
 
-from bank_poc.api.deps import DashboardDep
+from bank_poc.api.deps import DashboardDep, EffectiveSettingsDep, TodayDep
 from bank_poc.api.schemas import CategoryOut, Month, category_out
 from bank_poc.domain.reports import CategoryGrouping, FlowKind
+from bank_poc.infrastructure.ai.dashboard import generate_insights
+from bank_poc.infrastructure.ai.providers import LLMError, create_llm_provider
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
@@ -58,6 +61,78 @@ class CategoryTrendOut(BaseModel):
     category: CategoryOut | None
     total: Decimal
     months: list[MonthAmountOut]
+
+
+class SavedInsightsOut(BaseModel):
+    month: Month
+    summary: str
+    recommendations: list[str]
+    generated_at: datetime
+
+
+@router.get("/insights")
+def saved_dashboard_insights(
+    dashboard: DashboardDep,
+    today: TodayDep,
+    month: Annotated[
+        Month | None, Query(description="Month to analyze (YYYY-MM)")
+    ] = None,
+) -> SavedInsightsOut | None:
+    """Return the saved analysis without contacting the AI provider."""
+    saved = dashboard.get_insights(month or today())
+    if saved is None:
+        return None
+    return SavedInsightsOut.model_validate(saved, from_attributes=True)
+
+
+@router.post("/insights")
+def dashboard_insights(
+    dashboard: DashboardDep,
+    settings: EffectiveSettingsDep,
+    today: TodayDep,
+    month: Annotated[
+        Month | None, Query(description="Month to analyze (YYYY-MM)")
+    ] = None,
+) -> SavedInsightsOut:
+    """Generate and replace the saved analysis for a month."""
+    selected = month or today().replace(day=1)
+    summary = dashboard.monthly_summary(first=selected, last=selected)[0]
+    categories = dashboard.category_totals(
+        first=selected, last=selected, grouping=CategoryGrouping.TOP
+    )
+    balance = dashboard.monthly_balances(first=selected, last=selected)[0]
+    data = {
+        "month": selected.strftime("%Y-%m"),
+        "income": str(summary.income),
+        "expenses": str(summary.expenses),
+        "net": str(summary.net),
+        "total_balance": str(balance.total) if balance.accounts else None,
+        "top_expense_categories": [
+            {
+                "category": item.category.name if item.category else "Sin categoría",
+                "total": str(item.total),
+            }
+            for item in categories[:10]
+        ],
+    }
+    try:
+        provider = create_llm_provider(settings)
+        if provider is None:
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "La IA no está configurada. Revísala en Ajustes.",
+            )
+        try:
+            result = generate_insights(provider, data)
+        finally:
+            provider.close()
+    except LLMError as exc:
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY,
+            "No se pudo generar el resumen con el proveedor de IA.",
+        ) from exc
+    saved = dashboard.save_insights(selected, result.summary, result.recommendations)
+    return SavedInsightsOut.model_validate(saved, from_attributes=True)
 
 
 @router.get("/monthly")

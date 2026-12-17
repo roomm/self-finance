@@ -14,6 +14,7 @@ import { useApi } from '@/api/context'
 import { MonthPicker } from '@/components/MonthPicker'
 import { PageHeader } from '@/components/PageHeader'
 import { EmptyState, ErrorAlert, LoadingRows } from '@/components/QueryState'
+import { Button } from '@/components/ui/button'
 import {
   Card,
   CardContent,
@@ -33,6 +34,7 @@ import {
   accountLabel,
   addMonths,
   currentMonth,
+  formatDateTime,
   formatMoney,
   formatMonth,
   formatPercent,
@@ -136,6 +138,76 @@ function Kpis({
         className={exceeded?.length ? 'text-expense' : undefined}
       />
     </div>
+  )
+}
+
+function Insights({ month }: { month: Month }) {
+  const { $api } = useApi()
+  const saved = $api.useQuery('get', '/api/dashboard/insights', {
+    params: { query: { month } },
+  })
+  const insights = $api.useMutation('post', '/api/dashboard/insights')
+  const result = insights.data ?? saved.data
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Resumen y recomendaciones de IA</CardTitle>
+        <CardDescription>
+          Al generar el resumen se envían al proveedor de IA configurado los
+          ingresos, gastos, neto, saldo total y hasta diez categorías de gasto
+          con sus nombres e importes. No se envían descripciones, contrapartes
+          ni movimientos individuales. Según Ajustes, el proveedor puede ser
+          externo; los nombres de categorías podrían contener datos personales.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {saved.isError && !result ? (
+          <ErrorAlert error={saved.error} onRetry={() => saved.refetch()} />
+        ) : saved.isPending ? (
+          <LoadingRows rows={1} />
+        ) : (
+          <Button
+            onClick={() => insights.mutate({ params: { query: { month } } })}
+            disabled={insights.isPending}
+          >
+            {insights.isPending
+              ? 'Generando…'
+              : result
+                ? 'Reemplazar resumen'
+                : 'Generar resumen'}
+          </Button>
+        )}
+        {insights.isError && (
+          <ErrorAlert
+            title="No se pudo generar el resumen"
+            error={insights.error}
+          />
+        )}
+        {result && (
+          <div className="space-y-3 text-sm">
+            <p className="text-muted-foreground">
+              Generado el {formatDateTime(result.generated_at)}
+            </p>
+            <p className="text-muted-foreground">
+              El resumen guardado no se actualiza automáticamente cuando cambian
+              los datos.
+            </p>
+            <p className="whitespace-pre-wrap">{result.summary}</p>
+            <h3 className="font-medium">Recomendaciones</h3>
+            <ul className="list-disc space-y-1 pl-5">
+              {result.recommendations.map((recommendation, index) => (
+                <li key={index}>{recommendation}</li>
+              ))}
+            </ul>
+            <p className="text-muted-foreground">
+              Contenido generado por IA: comprueba las recomendaciones antes de
+              tomar decisiones.
+            </p>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   )
 }
 
@@ -457,6 +529,7 @@ export function DashboardPage() {
         ) : (
           <LoadingRows rows={2} />
         )}
+        <Insights key={month} month={month} />
         <Card>
           <CardHeader>
             <CardTitle>Ingresos y gastos</CardTitle>

@@ -1312,6 +1312,124 @@
         }
       }
     },
+    "/api/dashboard/insights": {
+      "get": {
+        "tags": [
+          "dashboard"
+        ],
+        "summary": "Saved Dashboard Insights",
+        "description": "Return the saved analysis without contacting the AI provider.",
+        "operationId": "saved_dashboard_insights",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+                  "examples": [
+                    "2026-01"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Month to analyze (YYYY-MM)",
+              "title": "Month"
+            },
+            "description": "Month to analyze (YYYY-MM)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SavedInsightsOut"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Saved Dashboard Insights"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "dashboard"
+        ],
+        "summary": "Dashboard Insights",
+        "description": "Generate and replace the saved analysis for a month.",
+        "operationId": "dashboard_insights",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+                  "examples": [
+                    "2026-01"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Month to analyze (YYYY-MM)",
+              "title": "Month"
+            },
+            "description": "Month to analyze (YYYY-MM)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedInsightsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/dashboard/monthly": {
       "get": {
         "tags": [
@@ -3844,6 +3962,42 @@
           "applied_count"
         ],
         "title": "SavedCategoryRuleOut"
+      },
+      "SavedInsightsOut": {
+        "properties": {
+          "month": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$",
+            "title": "Month",
+            "examples": [
+              "2026-01"
+            ]
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "recommendations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Recommendations"
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Generated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "month",
+          "summary",
+          "recommendations",
+          "generated_at"
+        ],
+        "title": "SavedInsightsOut"
       },
       "SyncAccepted": {
         "properties": {

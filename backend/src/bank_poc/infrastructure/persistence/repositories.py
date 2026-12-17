@@ -9,6 +9,8 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import ColumnElement, Select, delete, exists, false, func, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from bank_poc.application.ports.repositories import TransactionQuery, TransactionText
@@ -31,6 +33,7 @@ from bank_poc.domain.categories import (
     TransactionCategory,
     strip_accents,
 )
+from bank_poc.domain.insights import SavedInsights
 from bank_poc.domain.reports import LedgerEntry
 from bank_poc.domain.settings import AISettings
 from bank_poc.infrastructure.persistence.mappers import (
@@ -55,6 +58,7 @@ from bank_poc.infrastructure.persistence.models import (
     BudgetModel,
     CategoryModel,
     CategoryRuleModel,
+    DashboardInsightsModel,
     GoalModel,
     SyncRunModel,
     TransactionCategoryModel,
@@ -630,6 +634,36 @@ class SqlAlchemyGoalRepository(_Repository):
     def list_all(self) -> Sequence[Goal]:
         return self._tracker.load_all(
             GOALS, self._session.scalars(select(GoalModel).order_by(GoalModel.id))
+        )
+
+
+class SqlAlchemyInsightsRepository(_Repository):
+    def get(self, month: date) -> SavedInsights | None:
+        model = self._session.get(DashboardInsightsModel, month)
+        if model is None:
+            return None
+        return SavedInsights(
+            model.month, model.summary, model.recommendations, model.generated_at
+        )
+
+    def save(self, insights: SavedInsights) -> None:
+        session = self._session
+        dialect = session.get_bind().dialect.name
+        if dialect == "postgresql":
+            statement = pg_insert(DashboardInsightsModel)
+        elif dialect == "sqlite":
+            statement = sqlite_insert(DashboardInsightsModel)
+        else:
+            raise RuntimeError(f"Unsupported database for insights: {dialect}")
+        values = {
+            "summary": insights.summary,
+            "recommendations": insights.recommendations,
+            "generated_at": insights.generated_at,
+        }
+        session.execute(
+            statement.values(month=insights.month, **values).on_conflict_do_update(
+                index_elements=[DashboardInsightsModel.month], set_=values
+            )
         )
 
 

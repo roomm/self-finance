@@ -2,7 +2,7 @@
 balance of the accounts."""
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 
 from bank_poc.application.clock import Today
 from bank_poc.application.errors import InvalidInputError
@@ -10,6 +10,7 @@ from bank_poc.application.ports.unit_of_work import UnitOfWork
 from bank_poc.domain.balances import MonthBalance, monthly_balances
 from bank_poc.domain.calendar import add_months, month_end, month_start, months_between
 from bank_poc.domain.categories import CategoryTree
+from bank_poc.domain.insights import SavedInsights
 from bank_poc.domain.reports import (
     CategoryGrouping,
     CategoryTotal,
@@ -58,6 +59,21 @@ class DashboardUseCases:
     def __init__(self, uow: UnitOfWork, *, today: Today) -> None:
         self._uow = uow
         self._today = today
+
+    def get_insights(self, month: date) -> SavedInsights | None:
+        with self._uow as uow:
+            return uow.insights.get(month_start(month))
+
+    def save_insights(
+        self, month: date, summary: str, recommendations: list[str]
+    ) -> SavedInsights:
+        insights = SavedInsights(
+            month_start(month), summary, recommendations, datetime.now(UTC)
+        )
+        with self._uow as uow:
+            uow.insights.save(insights)
+            uow.commit()
+        return insights
 
     def monthly_summary(
         self,

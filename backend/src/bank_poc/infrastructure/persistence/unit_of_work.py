@@ -14,6 +14,7 @@ from bank_poc.infrastructure.persistence.repositories import (
     SqlAlchemyCategoryRepository,
     SqlAlchemyCategoryRuleRepository,
     SqlAlchemyGoalRepository,
+    SqlAlchemyInsightsRepository,
     SqlAlchemySyncRunRepository,
     SqlAlchemyTransactionCategoryRepository,
     SqlAlchemyTransactionRepository,
@@ -40,6 +41,7 @@ class SqlAlchemyUnitOfWork:
     budgets: SqlAlchemyBudgetRepository
     goals: SqlAlchemyGoalRepository
     ai_settings: SqlAlchemyAISettingsRepository
+    insights: SqlAlchemyInsightsRepository
 
     def __init__(self, session_factory: SessionFactory) -> None:
         self._session_factory = session_factory
@@ -71,6 +73,7 @@ class SqlAlchemyUnitOfWork:
         self.budgets = SqlAlchemyBudgetRepository(tracker)
         self.goals = SqlAlchemyGoalRepository(tracker)
         self.ai_settings = SqlAlchemyAISettingsRepository(tracker)
+        self.insights = SqlAlchemyInsightsRepository(tracker)
         return self
 
     def __exit__(

@@ -112,6 +112,15 @@ class TimestampMixin:
     )
 
 
+class DashboardInsightsModel(Base):
+    __tablename__ = "dashboard_insights"
+
+    month: Mapped[date] = mapped_column(primary_key=True)
+    summary: Mapped[str] = mapped_column(Text)
+    recommendations: Mapped[list[str]] = mapped_column(JSONDocument)
+    generated_at: Mapped[datetime] = mapped_column(UTCDateTime())
+
+
 class BankSessionModel(TimestampMixin, Base):
     __tablename__ = "bank_sessions"
 
