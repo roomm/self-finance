@@ -347,7 +347,7 @@ class SqlAlchemyTransactionRepository(_Repository):
             for day, amount, category_id in self._session.execute(query)
         ]
 
-    def balance_history(self, date_to: date) -> Sequence[BalanceEntry]:
+    def balance_history(self) -> Sequence[BalanceEntry]:
         query = (
             select(
                 TransactionModel.account_id,
@@ -357,7 +357,7 @@ class SqlAlchemyTransactionRepository(_Repository):
             )
             .where(
                 TransactionModel.status == TransactionStatus.BOOKED,
-                date_to >= TRANSACTION_DAY,
+                TRANSACTION_DAY.is_not(None),
                 IN_TRACKED_ACCOUNT,
             )
             .order_by(*CHRONOLOGICAL)

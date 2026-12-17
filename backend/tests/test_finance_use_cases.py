@@ -644,6 +644,38 @@ def test_monthly_balances(uow: InMemoryUnitOfWork, account: Account) -> None:
     ]
 
 
+def test_historical_balances_use_latest_reported_balance(
+    uow: InMemoryUnitOfWork, account: Account
+) -> None:
+    later_account = uow.add_account(uid="uid-later", identification_hash="hash-later")
+    uow.add_transaction(
+        account, "OLD", "100.00", booking_date=date(2026, 1, 15), balance_after="0.00"
+    )
+    uow.add_transaction(
+        account, "NEW", "-20.00", booking_date=date(2026, 3, 10), balance_after="950.00"
+    )
+    uow.add_transaction(account, "AFTER", "5.00", booking_date=date(2026, 3, 11))
+    uow.add_transaction(
+        later_account,
+        "LATER ACCOUNT",
+        "50.00",
+        booking_date=date(2026, 3, 12),
+        balance_after="50.00",
+    )
+    dashboard = DashboardUseCases(uow, today=today)
+
+    january = dashboard.monthly_balances(first=date(2026, 1, 1), last=date(2026, 1, 1))
+    through_march = dashboard.monthly_balances(
+        first=date(2026, 1, 1), last=date(2026, 3, 1)
+    )
+
+    assert january[0].total == through_march[0].total == Decimal("970.00")
+    assert [(a.account_id, a.balance) for a in january[0].accounts] == [
+        (account.id, Decimal("970.00"))
+    ]
+    assert through_march[-1].total == Decimal("1005.00")
+
+
 def test_ignored_accounts_are_left_out_of_the_reports(
     uow: InMemoryUnitOfWork,
     ledger: dict[str, Transaction],

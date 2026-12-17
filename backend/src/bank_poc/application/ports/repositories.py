@@ -132,9 +132,9 @@ class TransactionRepository(Protocol):
         """
         ...
 
-    def balance_history(self, date_to: date) -> Sequence[BalanceEntry]:
-        """Booked transactions up to a day (inclusive), in chronological order,
-        of the accounts not ignored."""
+    def balance_history(self) -> Sequence[BalanceEntry]:
+        """All dated booked transactions of non-ignored accounts, in chronological
+        order, including those after the requested balance period."""
         ...
 
     def list_texts(self) -> Sequence[TransactionText]:

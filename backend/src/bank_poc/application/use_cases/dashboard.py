@@ -81,7 +81,7 @@ class DashboardUseCases:
         now by default)."""
         months = self._range(first, last, DEFAULT_SUMMARY_MONTHS)
         with self._uow as uow:
-            entries = uow.transactions.balance_history(month_end(months.last))
+            entries = uow.transactions.balance_history()
             return monthly_balances(entries, months.first, months.last)
 
     def category_totals(

@@ -99,7 +99,12 @@ def monthly_balances(
 
     `entries` must be in chronological order, from the first transaction.
     """
-    balances = closing_balances(entries)
+    last_day = month_end(last)
+    balances = {
+        account_id: history
+        for account_id, history in closing_balances(entries).items()
+        if history[0].day <= last_day
+    }
     months: list[MonthBalance] = []
     for month in iter_months(first, last):
         end = month_end(month)

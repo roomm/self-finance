@@ -185,7 +185,7 @@ La documentación interactiva está en `http://localhost:8000/docs`. Las cantida
 | `GET /api/dashboard/trends?kind=expense&grouping=top` | Evolución mensual por categoría (los 6 últimos meses por defecto). |
 | `GET /api/dashboard/balances?from_month=&to_month=` | Saldo de cada cuenta y total a final de cada mes (los 12 últimos por defecto). |
 
-El saldo se reconstruye hacia atrás desde el más reciente que da el banco, restando los importes: Sabadell solo informa del saldo real en la primera página de movimientos (los 20 más recientes); en las demás lo da relativo al inicio de cada página (de ahí los `0.00` cada 20 movimientos).
+El saldo se reconstruye hacia atrás desde el más reciente que da el banco, también al consultar meses anteriores al último movimiento, restando los importes: Sabadell solo informa del saldo real en la primera página de movimientos (los 20 más recientes); en las demás lo da relativo al inicio de cada página (de ahí los `0.00` cada 20 movimientos).
 
 **Presupuestos y objetivos**
 

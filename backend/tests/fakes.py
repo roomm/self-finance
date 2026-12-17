@@ -279,15 +279,14 @@ class InMemoryTransactionRepository:
             )
         ]
 
-    def balance_history(self, date_to: date) -> Sequence[BalanceEntry]:
+    def balance_history(self) -> Sequence[BalanceEntry]:
         ignored = self._ignored_account_ids()
         booked = [
             t
             for t in self._all()
             if t.status == TransactionStatus.BOOKED
             and t.account_id not in ignored
-            and (day := _transaction_day(t)) is not None
-            and day <= date_to
+            and _transaction_day(t) is not None
         ]
         return [
             BalanceEntry(t.account_id, day, t.amount, t.balance_after)

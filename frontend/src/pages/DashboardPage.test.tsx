@@ -1,8 +1,8 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { addMonths, currentMonth } from '@/lib/format'
 import { category } from '@/test/fixtures'
-import type { ApiCall } from '@/test/mockApi'
+import { Reply, type ApiCall } from '@/test/mockApi'
 import { renderApp } from '@/test/render'
 
 const month = currentMonth()
@@ -62,6 +62,42 @@ describe('DashboardPage', () => {
         .callsTo('GET /api/dashboard/balances')
         .map((call) => call.query.get('from_month')),
     ).toContain(addMonths(month, -11))
+  })
+
+  it('shows the selected month total in the first KPI', async () => {
+    const { user } = renderApp('/', {
+      ...handlers,
+      'GET /api/dashboard/balances': ({ query }: ApiCall) => {
+        const to = query.get('to_month') ?? month
+        return [
+          { month: addMonths(to, -1), total: '300', accounts: [] },
+          {
+            month: to,
+            total: to === month ? '1234.56' : '-50',
+            accounts: [],
+          },
+        ]
+      },
+    })
+    const label = await screen.findByText('Saldo total')
+    const card = label.closest<HTMLElement>('[data-slot="card"]')
+    if (!card) throw new Error('No balance card')
+    expect(card.parentElement?.firstElementChild).toBe(card)
+    expect(await within(card).findByText(money('1.234,56'))).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Mes anterior' }))
+    expect(await screen.findByText(money('-50,00'))).toBeInTheDocument()
+  })
+
+  it('does not show a zero balance when the balance request fails', async () => {
+    renderApp('/', {
+      ...handlers,
+      'GET /api/dashboard/balances': new Reply(500, { detail: 'Error' }),
+    })
+    const label = await screen.findByText('Saldo total')
+    const card = label.closest<HTMLElement>('[data-slot="card"]')
+    if (!card) throw new Error('No balance card')
+    expect(await within(card).findByText('No disponible')).toBeInTheDocument()
   })
 
   it('loads the previous month', async () => {

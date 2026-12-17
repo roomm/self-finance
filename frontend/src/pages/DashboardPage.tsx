@@ -84,9 +84,11 @@ function changeFrom(current: number, previous: number | undefined) {
 function Kpis({
   months,
   budgets,
+  balance,
 }: {
   months: Schemas['MonthSummaryOut'][]
   budgets: Schemas['BudgetStatusOut'][] | undefined
+  balance: string
 }) {
   const current = months.at(-1)
   const previous = months.at(-2)
@@ -105,7 +107,8 @@ function Kpis({
     budgetsDetail = `${exceeded?.length ?? 0} superados · ${warning?.length ?? 0} en aviso`
   }
   return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <Kpi title="Saldo total" value={balance} detail="Al final del mes" />
       <Kpi
         title="Ingresos"
         value={formatMoney(income)}
@@ -426,6 +429,14 @@ export function DashboardPage() {
     params: { query: { from_month: addMonths(month, -11), to_month: month } },
   })
   const bank = $api.useQuery('get', '/api/bank/status')
+  const latestBalance = balances.data?.at(-1)
+  const balanceValue = balances.isError
+    ? 'No disponible'
+    : latestBalance
+      ? formatMoney(latestBalance.total)
+      : balances.data
+        ? '—'
+        : 'Cargando…'
 
   return (
     <>
@@ -438,7 +449,11 @@ export function DashboardPage() {
         {monthly.isError ? (
           <ErrorAlert error={monthly.error} onRetry={() => monthly.refetch()} />
         ) : monthly.data ? (
-          <Kpis months={monthly.data} budgets={budgets.data?.items} />
+          <Kpis
+            months={monthly.data}
+            budgets={budgets.data?.items}
+            balance={balanceValue}
+          />
         ) : (
           <LoadingRows rows={2} />
         )}

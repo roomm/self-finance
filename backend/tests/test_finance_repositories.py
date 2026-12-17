@@ -212,7 +212,7 @@ def test_balance_history(uow: SqlAlchemyUnitOfWork, seed: Seed) -> None:
         uow.transactions.add(transaction(a, "after", "-5.00", date(2026, 3, 21), ""))
         uow.commit()
 
-        history = uow.transactions.balance_history(day)
+        history = uow.transactions.balance_history()
 
     # Pending transactions are not included
     assert [(e.day, e.amount) for e in history][:3] == [
@@ -225,6 +225,7 @@ def test_balance_history(uow: SqlAlchemyUnitOfWork, seed: Seed) -> None:
     assert references == [Decimal("-1.00"), Decimal("-2.00")]
     assert same_day[-1] == BalanceEntry(a.id, day, Decimal("-2.00"), Decimal("100.00"))
     assert len(same_day) == 4
+    assert history[-1] == BalanceEntry(a.id, date(2026, 3, 21), Decimal("-5.00"), None)
 
 
 def test_reports_leave_out_ignored_accounts(
@@ -242,7 +243,7 @@ def test_reports_leave_out_ignored_accounts(
         stored = uow.accounts.get(b.id)
         everything = uow.transactions.ledger(*year)
         only_b = uow.transactions.ledger(*year, account_id=b.id)
-        history = uow.transactions.balance_history(year[1])
+        history = uow.transactions.balance_history()
         missing = uow.accounts.get(b.id + 100)
 
     assert stored is not None and stored.ignored

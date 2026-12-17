@@ -370,6 +370,56 @@ def test_monthly_balances(api: TestClient, ledger: dict[str, int]) -> None:
     assert len(ok(api.get("/api/dashboard/balances"))) == 12
 
 
+def test_historical_balances_use_latest_reported_balance(
+    api: TestClient, session_factory: sessionmaker[Session]
+) -> None:
+    uow = SqlAlchemyUnitOfWork(session_factory)
+    with uow:
+        account = Account(identification_hash="hash-a", uid="uid-a", currency="EUR")
+        uow.accounts.add(account)
+        uow.commit()
+        for day, amount, balance in [
+            (date(2026, 1, 15), "100.00", "0.00"),
+            (date(2026, 3, 10), "-20.00", "950.00"),
+        ]:
+            uow.transactions.add(
+                Transaction(
+                    account_id=account.id,
+                    dedup_hash=f"hash-{day}",
+                    status=TransactionStatus.BOOKED,
+                    amount=Decimal(amount),
+                    currency="EUR",
+                    raw={},
+                    booking_date=day,
+                    balance_after=Decimal(balance),
+                )
+            )
+        uow.commit()
+
+    historical = ok(
+        api.get(
+            "/api/dashboard/balances",
+            params={"from_month": "2026-01", "to_month": "2026-01"},
+        )
+    )
+    recent = ok(
+        api.get(
+            "/api/dashboard/balances",
+            params={"from_month": "2026-01", "to_month": "2026-03"},
+        )
+    )
+
+    assert (
+        historical[0]
+        == recent[0]
+        == {
+            "month": "2026-01",
+            "total": "970.00",
+            "accounts": [{"account_id": account.id, "balance": "970.00"}],
+        }
+    )
+
+
 def test_monthly_summary_defaults_to_the_last_12_months(api: TestClient) -> None:
     months = ok(api.get("/api/dashboard/monthly"))
 
