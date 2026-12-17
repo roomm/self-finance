@@ -63,6 +63,37 @@ def test_default_rules_are_seeded_and_removed(empty_database_url: str) -> None:
         engine.dispose()
 
 
+def test_clothing_store_rules_become_regexes(empty_database_url: str) -> None:
+    cfg = alembic_config(empty_database_url)
+    engine = create_engine(empty_database_url)
+
+    def rules() -> set[tuple[str, str]]:
+        with engine.connect() as conn:
+            rows = conn.execute(
+                sa.text("SELECT match_type, pattern FROM category_rules")
+            )
+            return {(row[0], row[1]) for row in rows}
+
+    seeded = {("contains", "H&M"), ("contains", "PULL&BEAR")}
+    fixed = {
+        ("regex", r"\bH(?: ?& ?| )M\b"),
+        ("regex", r"\bPULL ?(?:&|AND)? ?BEAR\b"),
+    }
+    try:
+        command.upgrade(cfg, "head")
+        upgraded = rules()
+        # The revision before the fix
+        command.downgrade(cfg, "dbe4551608e5")
+        downgraded = rules()
+    finally:
+        engine.dispose()
+
+    assert fixed <= upgraded
+    assert not seeded & upgraded
+    assert seeded <= downgraded
+    assert not fixed & downgraded
+
+
 def _budgets(month_column: str) -> sa.TableClause:
     return sa.table(
         "budgets",

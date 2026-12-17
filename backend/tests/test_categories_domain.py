@@ -90,6 +90,12 @@ def test_exact_rule_matches_the_whole_text() -> None:
         (r"^NOMINA\b", "PAGO NOMINA", False),
         (r"\bZARA\b", "ZARA-ESPLUGUES DE", True),
         (r"\bZARA\b", "COMPRA EN ZARAGOZA", False),
+        (r"\bH(?: ?& ?| )M\b", "COMPRA TARJ. 5402XXXXXXXX4017 H M-Barcelona", True),
+        (r"\bH(?: ?& ?| )M\b", "H&M ONLINE", True),
+        (r"\bH(?: ?& ?| )M\b", "HM HOSPITALES", False),
+        (r"\bPULL ?(?:&|AND)? ?BEAR\b", "PULL AND BEAR-ESPLUGES DE L", True),
+        (r"\bPULL ?(?:&|AND)? ?BEAR\b", "PullandBear.com-Arteixo", True),
+        (r"\bPULL ?(?:&|AND)? ?BEAR\b", "PULL&BEAR", True),
         (r"cuota \d+", "PRESTAMOS ADEUDO CUOTA 12", True),
         # Escapes keep their meaning: \D is "not a digit"
         (r"^\D+$", "SOLO LETRAS", True),
